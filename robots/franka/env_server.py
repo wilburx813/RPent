@@ -433,6 +433,7 @@ def main(
     parser.add_argument("--robot-config", default=None)
     parser.add_argument("--task-description", required=True)
     parser.add_argument("--parent-watch", action="store_true")
+    parser.add_argument("--endpoint-file", default=None)
     parser.add_argument(
         "--print-config",
         action="store_true",
@@ -459,6 +460,7 @@ def main(
             host=args.host,
             port=args.port,
             parent_watch=args.parent_watch,
+            endpoint_file=args.endpoint_file,
         )
     finally:
         worker.close_env().wait()

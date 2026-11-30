@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from rpent.utils.logging import get_logger
@@ -105,3 +106,28 @@ def wait_for_ready(
     raise TimeoutError(
         f"server did not become ready within {timeout_s:.0f}s: {last_err}"
     )
+
+
+def connect_daemon_rpc(
+    daemon: "ProcessDaemon",
+    *,
+    client_factory: Callable[[str], "RpcClient"] = make_rpc_client,
+    timeout_s: float = 300.0,
+    poll_interval_s: float = 0.5,
+) -> "RpcClient":
+    """Wait for a ``--port 0`` daemon to announce its URL, connect, and verify readiness."""
+    deadline = time.monotonic() + timeout_s
+    endpoint = daemon.wait_for_endpoint(timeout_s=timeout_s)
+    client = client_factory(endpoint)
+    try:
+        remaining = max(0.1, deadline - time.monotonic())
+        wait_for_ready(
+            client,
+            daemon=daemon,
+            timeout_s=remaining,
+            poll_interval_s=poll_interval_s,
+        )
+    except BaseException:
+        client.close()
+        raise
+    return client

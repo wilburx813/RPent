@@ -217,8 +217,6 @@ def test_spawned_environment_preserves_backend_and_uses_cli_seed(
     else:
         monkeypatch.setenv("MUJOCO_GL", mujoco_gl)
     monkeypatch.setattr(robot_spec, "ProcessDaemon", FakeDaemon)
-    monkeypatch.setattr(robot_spec, "pick_free_port", lambda: 43210)
-    monkeypatch.setattr(robot_spec, "HttpRpcClient", lambda url: url)
     args = SimpleNamespace(
         env_endpoint=None,
         task_name="OpenDrawer",
@@ -227,15 +225,17 @@ def test_spawned_environment_preserves_backend_and_uses_cli_seed(
         env_cuda_device=0,
     )
 
-    daemon, client = robot_spec._spawn_env_server(args, tmp_path)
+    daemon, client_factory = robot_spec._spawn_env_server(args, tmp_path)
 
     seed_index = captured["cmd"].index("--seed")
     assert captured["cmd"][seed_index + 1] == "7"
+    assert captured["cmd"][captured["cmd"].index("--port") + 1] == "0"
+    assert captured["announce_endpoint"] is True
     assert captured["env_overrides"]["RLDX_RESET_SEED"] == ""
     assert captured["env_overrides"]["MUJOCO_GL"] == (mujoco_gl or "egl")
     assert captured["started"] is True
     assert daemon is not None
-    assert client == "http://127.0.0.1:43210"
+    assert client_factory is robot_spec.make_rpc_client
 
 
 def _memory_metadata(task_name="OpenDrawer") -> dict:

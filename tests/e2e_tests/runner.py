@@ -333,32 +333,36 @@ def run_sidecar(
     output_dir: Path,
 ) -> Iterator[str]:
     """Launch an ephemeral per-case sidecar via ProcessDaemon and stop it on exit."""
-    from rpent.utils.daemon import ProcessDaemon, pick_free_port
+    import time
+
+    from rpent.utils.daemon import ProcessDaemon
     from rpent.utils.rpc import make_rpc_client, wait_for_ready
 
-    port = str(pick_free_port())
-    cmd = [token.replace("{port}", port) for token in sidecar["cmd"]]
-    endpoint = str(sidecar.get("endpoint", "http://127.0.0.1:{port}")).replace(
-        "{port}", port
-    )
+    cmd = [token.replace("{port}", "0") for token in sidecar["cmd"]]
+    timeout_s = float(sidecar.get("ready_timeout_s", 300))
     output_dir.mkdir(parents=True, exist_ok=True)
     daemon = ProcessDaemon(
         "sidecar",
         cmd,
         env_overrides=sidecar.get("env") or None,
         log_path=str(output_dir / "sidecar-server.log"),
+        announce_endpoint=True,
     )
-    client = make_rpc_client(endpoint)
+    client = None
     try:
+        deadline = time.monotonic() + timeout_s
         daemon.start()
+        endpoint = daemon.wait_for_endpoint(timeout_s=timeout_s)
+        client = make_rpc_client(endpoint)
         wait_for_ready(
             client,
-            timeout_s=float(sidecar.get("ready_timeout_s", 300)),
+            timeout_s=max(0.1, deadline - time.monotonic()),
             daemon=daemon,
         )
         yield endpoint
     finally:
-        client.close()
+        if client is not None:
+            client.close()
         daemon.stop()
 
 

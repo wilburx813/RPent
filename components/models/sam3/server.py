@@ -327,6 +327,7 @@ def _build_argparser() -> argparse.ArgumentParser:
         action="store_true",
         help="watch parent process via stdin pipe and exit when it dies",
     )
+    parser.add_argument("--endpoint-file", default=None)
     return parser
 
 
@@ -356,6 +357,7 @@ def main() -> None:
         host=args.host,
         port=args.port,
         parent_watch=args.parent_watch,
+        endpoint_file=args.endpoint_file,
     )
 
 

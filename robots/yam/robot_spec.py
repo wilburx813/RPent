@@ -267,7 +267,7 @@ def _init_runtime(
                 env_rpc,
                 None,
                 5.0 if getattr(args, "dashboard", False) else 300.0,
-                post_fn=lambda: _build_env_runtime_kwargs(args, env_rpc),
+                connect_fn=lambda rpc: _build_env_runtime_kwargs(args, rpc),
             )
         )
     if "vla" in selected:
@@ -280,7 +280,7 @@ def _init_runtime(
                 vla_rpc,
                 None,
                 300.0,
-                post_fn=lambda: _build_vla_runtime_kwargs(vla_rpc),
+                connect_fn=_build_vla_runtime_kwargs,
             )
         )
     return list(owned_daemons.values()), primitives_kwargs

@@ -21,7 +21,6 @@ import os
 import re
 import sys
 from datetime import datetime
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -41,9 +40,8 @@ from rpent.utils.config import (
     get_repo_root,
     resolve_cuda_device,
 )
-from rpent.utils.daemon import ProcessDaemon, pick_free_port
+from rpent.utils.daemon import ProcessDaemon
 from rpent.utils.rpc import make_rpc_client
-from rpent.utils.rpc.http_rpc import HttpRpcClient
 
 ROBOLAB_DASHBOARD_SPEC: DashboardSpec = {
     "task": {
@@ -252,7 +250,6 @@ def _spawn_env(args: argparse.Namespace, output_dir: Path):
     device = args.device
     if resolve_cuda_device(args, "env") is not None and device.startswith("cuda"):
         device = "cuda:0"
-    host, port = "127.0.0.1", pick_free_port()
     daemon = ProcessDaemon(
         name="env_server",
         cmd=[
@@ -267,23 +264,23 @@ def _spawn_env(args: argparse.Namespace, output_dir: Path):
             "--output-dir",
             str(output_dir / "native"),
             "--host",
-            host,
+            "127.0.0.1",
             "--port",
-            str(port),
+            "0",
             "--parent-watch",
         ],
         env_overrides=env_overrides,
         log_path=str(output_dir / "env_server.log"),
+        announce_endpoint=True,
     )
     daemon.start()
-    return daemon, HttpRpcClient(f"http://{host}:{port}")
+    return daemon, make_rpc_client
 
 
 def _spawn_vla(args: argparse.Namespace, output_dir: Path):
     am = select_am(args, "robolab")
     if am.endpoint:
         return None, make_rpc_client(am.endpoint)
-    host, port = "127.0.0.1", pick_free_port()
     daemon = am.spawn_worker(
         [
             "-m",
@@ -294,16 +291,16 @@ def _spawn_vla(args: argparse.Namespace, output_dir: Path):
             am.checkpoint,
             *am.model_arguments,
             "--host",
-            host,
+            "127.0.0.1",
             "--port",
-            str(port),
+            "0",
             "--parent-watch",
         ],
         output_dir,
         name="vla_server",
         env_overrides={"CUDA_DEVICE_ORDER": "PCI_BUS_ID"},
     )
-    return daemon, HttpRpcClient(f"http://{host}:{port}")
+    return daemon, make_rpc_client
 
 
 def _init_runtime(
@@ -342,17 +339,13 @@ def _init_runtime(
         if name not in pending:
             continue
         daemon, rpc = pending[name]
-        if name == "env":
-            post = partial(
-                RoboLabEnvClient,
-                rpc,
-                expected_meta={
-                    "task": args.task,
-                    "seed": args.seed,
-                },
-            )
-        else:
-            post = partial(Pi05VLAClient, rpc, embodiment="robolab")
+        connectors = {
+            "env": lambda client: RoboLabEnvClient(
+                client,
+                expected_meta={"task": args.task, "seed": args.seed},
+            ),
+            "vla": lambda client: Pi05VLAClient(client, embodiment="robolab"),
+        }
         connected = try_wait_server(
             owned,
             dashboard_events,
@@ -360,7 +353,7 @@ def _init_runtime(
             rpc,
             daemon,
             900.0 if name == "env" else 1800.0,
-            post_fn=post,
+            connect_fn=connectors[name],
         )
         runtime["env" if name == "env" else "model"] = connected
     return list(owned.values()), runtime

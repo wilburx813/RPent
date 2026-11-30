@@ -44,9 +44,8 @@ from rpent.utils.config import (
     get_repo_root,
     resolve_cuda_device,
 )
-from rpent.utils.daemon import ProcessDaemon, pick_free_port
+from rpent.utils.daemon import ProcessDaemon
 from rpent.utils.rpc import make_rpc_client
-from rpent.utils.rpc.http_rpc import HttpRpcClient
 
 if TYPE_CHECKING:
     from rpent.utils.rpc import RpcClient
@@ -452,7 +451,6 @@ def _spawn_env_server(
             f"RoboDojo sim env python not found: {sim_python}; configure --sim-python"
         )
 
-    host, port = "127.0.0.1", pick_free_port()
     device = resolve_cuda_device(args, "env")
     overrides = _runtime_overrides(args)
     if device is not None:
@@ -476,9 +474,9 @@ def _spawn_env_server(
             "--max-episode-steps",
             str(args.max_episode_steps),
             "--host",
-            host,
+            "127.0.0.1",
             "--port",
-            str(port),
+            "0",
             "--video-dir",
             str(Path(output_dir) / "videos"),
             "--save-dir",
@@ -496,19 +494,17 @@ def _spawn_env_server(
         + (["--random"] if getattr(args, "random", False) else []),
         env_overrides=overrides,
         log_path=str(Path(output_dir) / "robodojo_env_server.log"),
+        announce_endpoint=True,
     )
     daemon.start()
-    return daemon, HttpRpcClient(f"http://{host}:{port}")
+    return daemon, make_rpc_client
 
 
-def _spawn_sam3_server(
-    args: argparse.Namespace, output_dir: Path
-) -> tuple["ProcessDaemon | None", RpcClient]:
+def _spawn_sam3_server(args: argparse.Namespace, output_dir: Path):
     """Spawn (or attach to) the env-agnostic SAM3 server."""
     if args.sam3_endpoint is not None:
         return None, make_rpc_client(args.sam3_endpoint)
 
-    host, port = "127.0.0.1", pick_free_port()
     daemon = ProcessDaemon(
         name="sam3_server",
         cmd=[
@@ -517,16 +513,17 @@ def _spawn_sam3_server(
             "--transport",
             "http",
             "--host",
-            host,
+            "127.0.0.1",
             "--port",
-            str(port),
+            "0",
             "--parent-watch",
         ]
         + _sam3_cuda_args(args),
         log_path=str(Path(output_dir) / "sam3_server.log"),
+        announce_endpoint=True,
     )
     daemon.start()
-    return daemon, HttpRpcClient(f"http://{host}:{port}")
+    return daemon, make_rpc_client
 
 
 def _spawn_model_server(
@@ -534,12 +531,11 @@ def _spawn_model_server(
     output_dir: Path,
     *,
     rpc_options: dict[str, Any],
-) -> tuple["ProcessDaemon | None", RpcClient]:
+):
     """Start the selected model with shared deployment settings, or borrow it."""
     am = select_am(args, "robodojo")
     if am.endpoint is not None:
         return None, make_rpc_client(am.endpoint, **rpc_options)
-    host, port = "127.0.0.1", pick_free_port()
     daemon = am.spawn_worker(
         [
             "-u",
@@ -548,20 +544,15 @@ def _spawn_model_server(
             "--model-path",
             am.checkpoint,
             "--host",
-            host,
+            "127.0.0.1",
             "--port",
-            str(port),
+            "0",
             "--parent-watch",
         ],
         output_dir,
         name=f"robodojo_{am.backend}_server",
     )
-    try:
-        rpc = make_rpc_client(f"socket://{host}:{port}", **rpc_options)
-    except BaseException:
-        daemon.stop()
-        raise
-    return daemon, rpc
+    return daemon, partial(make_rpc_client, **rpc_options)
 
 
 def _init_runtime(
@@ -631,7 +622,7 @@ def _init_runtime(
     if "vla" in selected and am.endpoint is None:
         model_paths(am.checkpoint)
 
-    pending: dict[str, tuple[ProcessDaemon | None, RpcClient]] = {}
+    pending: dict[str, tuple[ProcessDaemon | None, Any]] = {}
     owned_daemons: dict[str, ProcessDaemon] = {}
     try:
         for component, starter in starters.items():
@@ -653,7 +644,7 @@ def _init_runtime(
                 rpc,
                 daemon,
                 timeouts[component],
-                post_fn=partial(connectors[component], rpc),
+                connect_fn=connectors[component],
             )
             primitives_kwargs.update(component_kwargs)
     except BaseException as exc:
@@ -661,8 +652,9 @@ def _init_runtime(
         if not isinstance(exc, Exception):
             stop_owned_daemons(owned_daemons, dashboard_events)
         for _, rpc in pending.values():
-            with suppress(Exception):
-                rpc.close()
+            if hasattr(rpc, "close"):
+                with suppress(Exception):
+                    rpc.close()
         raise
 
     primitives_kwargs["task"] = args.task

@@ -525,7 +525,7 @@ def _init_runtime(
             env_rpc,
             env_daemon,
             900.0 if env_daemon is not None else 300.0,
-            post_fn=lambda: _build_env_runtime_kwargs(args, env_rpc),
+            connect_fn=lambda rpc: _build_env_runtime_kwargs(args, rpc),
         )
         runtime_kwargs.update(env_kwargs)
 
@@ -533,11 +533,20 @@ def _init_runtime(
         vla_daemon, endpoint = vla_pending
         host, port = endpoint
         try:
+            timeout_s = 900.0 if vla_daemon is not None else 300.0
+            deadline = time.monotonic() + timeout_s
+            if port == 0:
+                if vla_daemon is None:
+                    raise RuntimeError("VLA port 0 requires an owned daemon")
+                endpoint = _parse_vla_endpoint(
+                    vla_daemon.wait_for_endpoint(timeout_s=timeout_s)
+                )
+                host, port = endpoint
             _wait_for_tcp(
                 host,
                 port,
                 vla_daemon,
-                timeout_s=900.0 if vla_daemon is not None else 300.0,
+                timeout_s=max(0.1, deadline - time.monotonic()),
             )
             vla_kwargs = _build_vla_runtime_kwargs(endpoint)
         except Exception as exc:
@@ -550,15 +559,11 @@ def _init_runtime(
     if wam_pending is not None:
         daemon, rpc = wam_pending
 
-        def connect_wam():
+        def connect_wam(resolved_rpc):
             from components.sim.robotwin.wam_client import RoboTwinWAMClient
 
-            try:
-                client = RoboTwinWAMClient(rpc)
-                client.validate_robotwin()
-            except Exception:
-                rpc.close()
-                raise
+            client = RoboTwinWAMClient(resolved_rpc)
+            client.validate_robotwin()
             return {"model": client, "policy_kind": "wam", "policy_backend": am.backend}
 
         runtime_kwargs.update(
@@ -569,7 +574,7 @@ def _init_runtime(
                 rpc,
                 daemon,
                 900.0 if daemon else 300.0,
-                post_fn=connect_wam,
+                connect_fn=connect_wam,
             )
         )
 
@@ -580,7 +585,8 @@ def _spawn_env_server(
     args: argparse.Namespace,
     output_dir: Path,
 ) -> tuple["ProcessDaemon | None", Any]:
-    from rpent.utils.daemon import ProcessDaemon, pick_free_port
+    from rpent.utils.daemon import ProcessDaemon
+    from rpent.utils.rpc import make_rpc_client
 
     env_cuda_device, _ = _resolve_cuda_devices(args)
     resolved_assets = _resolve_env_runtime_path(args)
@@ -592,7 +598,6 @@ def _spawn_env_server(
             raise ValueError(
                 "--robotwin-assets-path is required to launch the env server"
             )
-        host, env_port = "127.0.0.1", pick_free_port()
         env_daemon = ProcessDaemon(
             "robotwin_env_server",
             [
@@ -617,9 +622,9 @@ def _spawn_env_server(
                 "--transport",
                 "http",
                 "--host",
-                host,
+                "127.0.0.1",
                 "--port",
-                str(env_port),
+                "0",
                 "--parent-watch",
             ],
             env_overrides={
@@ -631,24 +636,17 @@ def _spawn_env_server(
                 ),
             },
             log_path=str(output_dir / "robotwin_env_server.log"),
+            announce_endpoint=True,
         )
-        from rpent.utils.rpc.http_rpc import HttpRpcClient
-
-        env_rpc = HttpRpcClient(f"http://{host}:{env_port}")
         env_daemon.start()
-        return env_daemon, env_rpc
-    else:
-        from rpent.utils.rpc import make_rpc_client
-
-        return None, make_rpc_client(args.env_endpoint)
+        return env_daemon, make_rpc_client
+    return None, make_rpc_client(args.env_endpoint)
 
 
 def _spawn_vla_server(
     args: argparse.Namespace,
     output_dir: Path,
 ) -> tuple[ProcessDaemon | None, tuple[str, int]]:
-    from rpent.utils.daemon import pick_free_port
-
     am = select_am(args, "robotwin")
     if am.endpoint is not None:
         return None, _parse_vla_endpoint(am.endpoint)
@@ -656,7 +654,6 @@ def _spawn_vla_server(
     model_path = _resolve_vla_runtime_path(args)
     assert model_path is not None
     robot_config = _resolve_lingbot_robot_config(args, model_path)
-    host, vla_port = "127.0.0.1", pick_free_port()
     norm_path = model_path / MODEL_SPEC.norm_stats
     qwen_path = model_path / MODEL_SPEC.qwen_base
     daemon = am.spawn_worker(
@@ -667,7 +664,7 @@ def _spawn_vla_server(
             "--use-length",
             str(MODEL_SPEC.use_length),
             "--port",
-            str(vla_port),
+            "0",
             "--norm-path",
             str(norm_path),
             "--lingbot-robot-config",
@@ -680,7 +677,7 @@ def _spawn_vla_server(
             "QWEN25_PATH": str(qwen_path),
         },
     )
-    return daemon, (host, vla_port)
+    return daemon, ("127.0.0.1", 0)
 
 
 def _build_env_runtime_kwargs(

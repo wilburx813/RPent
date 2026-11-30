@@ -119,6 +119,7 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--parent-watch", action="store_true")
+    parser.add_argument("--endpoint-file", default=None)
     args = parser.parse_args()
     paths = model_paths(args.model_path)
     sys.path.insert(0, str(paths.pop("policy_dir")))
@@ -130,6 +131,7 @@ def main() -> None:
         host=args.host,
         port=args.port,
         parent_watch=args.parent_watch,
+        endpoint_file=args.endpoint_file,
     )
 
 

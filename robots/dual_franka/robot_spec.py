@@ -21,9 +21,8 @@ import os
 import sys
 from collections.abc import Callable
 from datetime import datetime
-from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from robots.dual_franka.prompt_bundle import system_prompt, user_prompt
 from robots.dual_franka.runtime_config import DEFAULT_CONFIG
@@ -49,13 +48,8 @@ from rpent.utils.config import (
     get_repo_root,
     resolve_cuda_device,
 )
-from rpent.utils.daemon import ProcessDaemon, pick_free_port
+from rpent.utils.daemon import ProcessDaemon
 from rpent.utils.rpc import make_rpc_client
-from rpent.utils.rpc.http_rpc import HttpRpcClient
-
-if TYPE_CHECKING:
-    from rpent.utils.rpc import RpcClient
-
 
 DUAL_FRANKA_DASHBOARD_SPEC: DashboardSpec = {
     "task": {
@@ -324,7 +318,7 @@ def _spawn_env_server(
     output_dir: Path,
     *,
     task_description: str | None = None,
-) -> tuple[ProcessDaemon | None, RpcClient]:
+):
     """Spawn (or attach to) the RLinf-backed dual-Franka environment server.
 
     Returns ``(daemon, rpc)`` — the daemon is ``None`` when an external
@@ -332,26 +326,23 @@ def _spawn_env_server(
     """
     if args.env_endpoint is not None:
         return None, make_rpc_client(args.env_endpoint)
-    host, port = "127.0.0.1", pick_free_port()
     daemon = ProcessDaemon(
         name="dual_franka_env_server",
         cmd=_env_server_command(
-            args, host=host, port=port, task_description=task_description
+            args, host="127.0.0.1", port=0, task_description=task_description
         ),
         # Both Ray nodes already use this project's pre-provisioned environment.
         # Disable Ray's automatic uv hook: it otherwise runs uv from a temporary
         # uploaded directory and can repeatedly miss the worker startup timeout.
         env_overrides={"RAY_ENABLE_UV_RUN_RUNTIME_ENV": "0"},
         log_path=str(output_dir / "dual_franka_env_server.log"),
+        announce_endpoint=True,
     )
     daemon.start()
-    return daemon, HttpRpcClient(f"http://{host}:{port}")
+    return daemon, make_rpc_client
 
 
-def _spawn_vla_server(
-    args: argparse.Namespace,
-    output_dir: Path,
-) -> tuple[ProcessDaemon | None, RpcClient]:
+def _spawn_vla_server(args: argparse.Namespace, output_dir: Path):
     """Spawn (or attach to) the dual-Franka VLA service."""
     am = select_am(args, "dual_franka")
     if am.endpoint is not None:
@@ -362,19 +353,15 @@ def _spawn_vla_server(
             "--pi05-repo-id or --pi05-norm-stats-path (or PI05_CHECKPOINT_PATH and "
             "DUAL_FRANKA_REPO_ID)"
         )
-    host, port = "127.0.0.1", pick_free_port()
     daemon = am.spawn_worker(
-        _vla_server_command(am, host=host, port=port),
+        _vla_server_command(am, host="127.0.0.1", port=0),
         output_dir,
         name="dual_franka_vla_server",
     )
-    return daemon, HttpRpcClient(f"http://{host}:{port}")
+    return daemon, make_rpc_client
 
 
-def _spawn_sam3_server(
-    args: argparse.Namespace,
-    output_dir: Path,
-) -> tuple[ProcessDaemon | None, RpcClient]:
+def _spawn_sam3_server(args: argparse.Namespace, output_dir: Path):
     """Spawn (or attach to) the shared SAM3 segmentation service."""
     if args.sam3_endpoint is not None:
         return None, make_rpc_client(args.sam3_endpoint)
@@ -383,7 +370,6 @@ def _spawn_sam3_server(
             "dual-Franka SAM3 auto-start requires SAM3_CHECKPOINT_PATH, "
             "or pass --sam3-endpoint to attach to an existing SAM3 server"
         )
-    host, port = "127.0.0.1", pick_free_port()
     daemon = ProcessDaemon(
         name="sam3_server",
         cmd=[
@@ -392,16 +378,17 @@ def _spawn_sam3_server(
             "--transport",
             "http",
             "--host",
-            host,
+            "127.0.0.1",
             "--port",
-            str(port),
+            "0",
             "--parent-watch",
             *_sam3_cuda_args(args),
         ],
         log_path=str(output_dir / "sam3_server.log"),
+        announce_endpoint=True,
     )
     daemon.start()
-    return daemon, HttpRpcClient(f"http://{host}:{port}")
+    return daemon, make_rpc_client
 
 
 def _init_runtime(
@@ -476,7 +463,7 @@ def _init_runtime(
     }
 
     owned_daemons: dict[str, ProcessDaemon] = {}
-    pending: dict[str, tuple[ProcessDaemon | None, RpcClient]] = {}
+    pending: dict[str, tuple[ProcessDaemon | None, Any]] = {}
     for component, starter in starters.items():
         if component not in selected:
             continue
@@ -499,7 +486,7 @@ def _init_runtime(
             rpc,
             daemon,
             300.0,
-            post_fn=partial(connectors[component], rpc),
+            connect_fn=connectors[component],
         )
         runtime_kwargs.update(component_kwargs)
 

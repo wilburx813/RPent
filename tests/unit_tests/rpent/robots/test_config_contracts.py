@@ -117,10 +117,8 @@ def test_local_vla_gpu_override_reaches_worker(
     factory = Mock()
     monkeypatch.setattr(runtime, "ProcessDaemon", factory)
     monkeypatch.setattr(daemon, "ProcessDaemon", factory)
-    monkeypatch.setattr(daemon, "pick_free_port", lambda: 8116)
     if hasattr(module, "ProcessDaemon"):
         monkeypatch.setattr(module, "ProcessDaemon", factory)
-        monkeypatch.setattr(module, "pick_free_port", lambda: 8116)
     interpreter = tmp_path / "python"
     interpreter.touch(mode=0o755)
     args = _parser(robot_name, dashboard=True).parse_args(
@@ -189,7 +187,8 @@ def test_local_vla_gpu_override_reaches_worker(
                 command = factory.call_args.kwargs["cmd"]
                 assert command[command.index("--cuda-device") + 1] == "2"
         finally:
-            rpc.close()
+            if hasattr(rpc, "close"):
+                rpc.close()
 
 
 @pytest.mark.parametrize("robot_name", ["libero", "robodojo", "dual_franka"])
@@ -218,7 +217,8 @@ def test_sam3_gpu_override_reaches_worker(
         if device is not None:
             assert command[command.index("--cuda-device") + 1] == str(device)
     finally:
-        rpc.close()
+        if hasattr(rpc, "close"):
+            rpc.close()
 
 
 @pytest.mark.parametrize(

@@ -482,8 +482,6 @@ def test_spawned_env_server_keeps_caller_mujoco_gl(
     else:
         monkeypatch.setenv("MUJOCO_GL", environ)
     monkeypatch.setattr(robot_spec, "ProcessDaemon", FakeDaemon)
-    monkeypatch.setattr(robot_spec, "pick_free_port", lambda: 43210)
-    monkeypatch.setattr(robot_spec, "HttpRpcClient", lambda url: url)
     args = SimpleNamespace(
         env_endpoint=None,
         suite="libero_object",

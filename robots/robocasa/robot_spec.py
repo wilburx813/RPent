@@ -53,12 +53,11 @@ from rpent.utils.config import (
     get_repo_root,
     resolve_cuda_device,
 )
-from rpent.utils.daemon import ProcessDaemon, pick_free_port
+from rpent.utils.daemon import ProcessDaemon
 from rpent.utils.rpc import make_rpc_client
-from rpent.utils.rpc.http_rpc import HttpRpcClient
 
 if TYPE_CHECKING:
-    from rpent.utils.rpc import RpcClient
+    pass
 
 
 ROBOCASA_SPLITS = ("target", "pretrain", "all")
@@ -391,17 +390,13 @@ def _parse_config(args: argparse.Namespace) -> RunConfig:
     )
 
 
-def _spawn_env_server(
-    args: argparse.Namespace,
-    output_dir: Path,
-) -> tuple[ProcessDaemon | None, RpcClient]:
+def _spawn_env_server(args: argparse.Namespace, output_dir: Path):
     """Spawn (or attach to) the RoboCasa env_server.
 
-    Returns ``(daemon, rpc)`` — the daemon is ``None`` when an external
+    Returns ``(daemon, rpc_target)`` — the daemon is ``None`` when an external
     endpoint was attached (the caller must not own it).
     """
     if args.env_endpoint is None:
-        host, port = "127.0.0.1", pick_free_port()
         device = resolve_cuda_device(args, "env")
         daemon = ProcessDaemon(
             name="env_server",
@@ -423,9 +418,9 @@ def _spawn_env_server(
                 "--transport",
                 "http",
                 "--host",
-                host,
+                "127.0.0.1",
                 "--port",
-                str(port),
+                "0",
                 "--parent-watch",
                 *(["--cuda-device", str(device)] if device is not None else []),
             ],
@@ -437,19 +432,17 @@ def _spawn_env_server(
                 "RLDX_RESET_SEED": "",
             },
             log_path=str(Path(output_dir) / "env_server.log"),
+            announce_endpoint=True,
         )
         daemon.start()
-        return daemon, HttpRpcClient(f"http://{host}:{port}")
+        return daemon, make_rpc_client
     return None, make_rpc_client(args.env_endpoint)
 
 
-def _spawn_vla_server(
-    args: argparse.Namespace,
-    output_dir: Path,
-) -> tuple[ProcessDaemon | None, RpcClient]:
+def _spawn_vla_server(args: argparse.Namespace, output_dir: Path):
     """Spawn (or attach to) the RoboCasa vla_server.
 
-    Returns ``(daemon, rpc)`` — the daemon is ``None`` when an external
+    Returns ``(daemon, rpc_target)`` — the daemon is ``None`` when an external
     endpoint was attached (the caller must not own it).
     """
     am = select_am(args, "robocasa")
@@ -458,7 +451,6 @@ def _spawn_vla_server(
             raise ValueError(
                 "--am-checkpoint is required when spawning a local RLDX server"
             )
-        host, port = "127.0.0.1", pick_free_port()
         daemon = am.spawn_worker(
             [
                 str(get_repo_root() / "components" / "models" / "rldx" / "server.py"),
@@ -467,15 +459,15 @@ def _spawn_vla_server(
                 "--transport",
                 "http",
                 "--host",
-                host,
+                "127.0.0.1",
                 "--port",
-                str(port),
+                "0",
                 "--parent-watch",
             ],
             output_dir,
             name="vla_server",
         )
-        return daemon, HttpRpcClient(f"http://{host}:{port}", enable_sessions=True)
+        return daemon, partial(make_rpc_client, enable_sessions=True)
     return None, make_rpc_client(am.endpoint, enable_sessions=True)
 
 
@@ -535,7 +527,7 @@ def _init_runtime(
             split=getattr(args, "split", "target"),
         )
 
-    pending: dict[str, tuple[ProcessDaemon | None, RpcClient]] = {}
+    pending: dict[str, tuple[ProcessDaemon | None, Any]] = {}
     owned_daemons: dict[str, ProcessDaemon] = {}
     for component, starter in starters.items():
         if component in selected:
@@ -555,7 +547,7 @@ def _init_runtime(
             rpc,
             daemon,
             timeouts[component],
-            post_fn=partial(connectors[component], rpc),
+            connect_fn=connectors[component],
         )
         runtime_kwargs.update(component_kwargs)
 

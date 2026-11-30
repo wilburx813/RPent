@@ -164,6 +164,7 @@ def main():
     parser.add_argument("--port", type=int, default=8110)
     parser.add_argument("--transport", choices=("http", "socket"), default="http")
     parser.add_argument("--parent-watch", action="store_true")
+    parser.add_argument("--endpoint-file", default=None)
     args = parser.parse_args()
     from robots.yam.rlinf_env import YamAgentEnv
 
@@ -198,6 +199,7 @@ def main():
             port=args.port,
             transport=args.transport,
             parent_watch=args.parent_watch,
+            endpoint_file=args.endpoint_file,
         )
     except KeyboardInterrupt:
         pass

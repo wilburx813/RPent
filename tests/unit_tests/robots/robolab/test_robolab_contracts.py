@@ -143,7 +143,7 @@ def test_external_env_connection_ignores_local_gpu(monkeypatch, tmp_path):
     monkeypatch.setattr(
         robolab_spec,
         "try_wait_server",
-        lambda *args, post_fn, **kwargs: post_fn(),
+        lambda *args, connect_fn, **kwargs: connect_fn(args[3]),
     )
     daemons, runtime = robolab_spec._init_runtime(
         args, tmp_path, NullDashboardEventSink(), None

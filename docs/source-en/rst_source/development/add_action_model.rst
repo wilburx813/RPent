@@ -83,7 +83,7 @@ For a WAM worker, the call chain is:
                -> make_rpc_client()
                -> return daemon + RPC client
           -> register owned daemon
-     -> rpent.robots.runtime.try_wait_server(post_fn)
+     -> rpent.robots.runtime.try_wait_server(connect_fn)
           -> wait for readiness
           -> create platform WAM client and check control compatibility
           -> report ready to Dashboard

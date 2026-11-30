@@ -368,6 +368,7 @@ def main() -> None:
     )
     parser.add_argument("--assets-path", required=True)
     parser.add_argument("--parent-watch", action="store_true")
+    parser.add_argument("--endpoint-file", default=None)
     args = parser.parse_args()
 
     env = make_env(
@@ -393,6 +394,7 @@ def main() -> None:
         host=args.host,
         port=args.port,
         parent_watch=args.parent_watch,
+        endpoint_file=args.endpoint_file,
     )
 
 

@@ -69,7 +69,7 @@ VLA 和 WAM 通过公共 AM 基类复用 RPC 注册与推理转发。VLA 保留�
                -> make_rpc_client()
                -> return daemon + RPC client
           -> register owned daemon
-     -> rpent.robots.runtime.try_wait_server(post_fn)
+     -> rpent.robots.runtime.try_wait_server(connect_fn)
           -> wait for readiness
           -> create platform WAM client and check control compatibility
           -> report ready to Dashboard

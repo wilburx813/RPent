@@ -28,7 +28,11 @@ if __package__ in (None, ""):
 
 from components.models.lingbot.contracts import MODEL_SPEC, vla_runtime_contract
 from rpent.components.models.facade import BaseVLAFacade
-from rpent.utils.daemon import watch_parent_death
+from rpent.utils.daemon import (
+    pick_free_port,
+    watch_parent_death,
+    write_announced_endpoint,
+)
 
 
 def _on_parent_death() -> None:
@@ -69,6 +73,11 @@ def main() -> None:
         help="Exit this launcher when the parent process closes stdin.",
     )
     parser.add_argument(
+        "--endpoint-file",
+        default=None,
+        help="Write the bound WebSocket URL to this file once ready.",
+    )
+    parser.add_argument(
         "--lingbot-robot-config",
         type=Path,
         required=True,
@@ -97,9 +106,11 @@ def main() -> None:
         robot_config=robot_config,
     )
     policy = LingBotVLAFacade(native_policy)
+    port = args.port if args.port > 0 else pick_free_port()
+    write_announced_endpoint(f"ws://127.0.0.1:{port}", args.endpoint_file)
     WebsocketPolicyServer(
         policy,
-        port=args.port,
+        port=port,
         metadata=vla_runtime_contract(),
     ).serve_forever()
 
