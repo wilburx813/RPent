@@ -212,9 +212,11 @@ class RpcDaemon(ProcessDaemon):
         endpoint_file: str | Path | None = None,
     ) -> None:
         if endpoint_file is not None:
-            self.endpoint_file = Path(endpoint_file)
+            self.endpoint_file = Path(
+                os.path.abspath(os.path.expanduser(endpoint_file))
+            )
         elif log_path is not None:
-            log = Path(log_path)
+            log = Path(os.path.abspath(os.path.expanduser(log_path)))
             self.endpoint_file = (
                 log.parent
                 / f".{log.stem}-{os.getpid()}-{uuid.uuid4().hex[:8]}.endpoint"

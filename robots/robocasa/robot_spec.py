@@ -22,7 +22,7 @@ import sys
 from datetime import datetime
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from robots.robocasa.eval.result import finalize_cell_result
 from robots.robocasa.memory import (
@@ -55,10 +55,6 @@ from rpent.utils.config import (
 )
 from rpent.utils.daemon import ProcessDaemon, RpcDaemon
 from rpent.utils.rpc import make_rpc_client
-
-if TYPE_CHECKING:
-    pass
-
 
 ROBOCASA_SPLITS = ("target", "pretrain", "all")
 

@@ -106,6 +106,8 @@ def main() -> None:
         robot_config=robot_config,
     )
     policy = LingBotVLAFacade(native_policy)
+    # External WebsocketPolicyServer has no post-bind port-0 hook; pick the port
+    # only after weights finish loading so the bind window stays minimal.
     port = args.port if args.port > 0 else pick_free_port()
     write_announced_endpoint(f"ws://127.0.0.1:{port}", args.endpoint_file)
     WebsocketPolicyServer(

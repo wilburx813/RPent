@@ -24,7 +24,7 @@ from contextlib import suppress
 from datetime import datetime
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from robots.robodojo.prompt_bundle import system_prompt, user_prompt
 from rpent.components.models.backends import (
@@ -46,10 +46,6 @@ from rpent.utils.config import (
 )
 from rpent.utils.daemon import ProcessDaemon, RpcDaemon
 from rpent.utils.rpc import make_rpc_client
-
-if TYPE_CHECKING:
-    from rpent.utils.rpc import RpcClient
-
 
 DEFAULT_TASK = "put_bottles_into_dustbin"
 DEFAULT_ENV_CFG = "arx_x5"
@@ -440,7 +436,7 @@ def _sam3_cuda_args(args: argparse.Namespace) -> list[str]:
 
 def _spawn_env_server(
     args: argparse.Namespace, output_dir: Path
-) -> tuple["ProcessDaemon | None", RpcClient]:
+) -> tuple["ProcessDaemon | None", Any]:
     """Spawn (or attach to) the RoboDojo Isaac Sim env_server."""
     if args.env_endpoint is not None:
         return None, make_rpc_client(args.env_endpoint)

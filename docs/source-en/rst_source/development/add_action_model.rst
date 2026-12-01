@@ -79,18 +79,21 @@ For a WAM worker, the call chain is:
      -> rpent.components.models.backends.select_am(args, platform): resolve AMConfig and model options
      -> rpent.robots.runtime.try_spawn_server(spawn_fn)
           -> rpent.components.models.backends.start_wam_service(config, output_dir)
-               -> AMConfig.spawn_worker() -> ProcessDaemon.start()
-               -> make_rpc_client()
-               -> return daemon + RPC client
+               -> AMConfig.spawn_worker() -> RpcDaemon.start() (--port 0)
+               -> return daemon + RPC client factory (or direct RpcClient for external endpoint)
           -> register owned daemon
      -> rpent.robots.runtime.try_wait_server(connect_fn)
-          -> wait for readiness
+          -> wait for announced endpoint, create RpcClient, and wait for readiness
           -> create platform WAM client and check control compatibility
           -> report ready to Dashboard
 
 VLA launchers also use ``AMConfig.spawn_worker()``. Platforms retain their
 transport and model command arguments, including LingBot's native WebSocket
-connection and RoboCasa's session-enabled RPC. ``ProcessDaemon`` closes its
+connection and RoboCasa's session-enabled RPC. Because ``RpcDaemon`` passes
+``--endpoint-file <path>`` to local workers, server entry points must accept
+``--endpoint-file`` and forward ``endpoint_file=args.endpoint_file`` to
+``RpcFacade.serve()`` (or call ``write_announced_endpoint()`` for custom
+servers). ``ProcessDaemon`` closes its
 log on a failed spawn. The shared
 ``rpent/robots/runtime.py`` owns readiness, component status and group cleanup after
 resource handoff. Borrowed endpoints return no owned daemon.

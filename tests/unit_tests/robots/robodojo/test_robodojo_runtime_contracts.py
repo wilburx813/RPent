@@ -861,7 +861,7 @@ def test_model_startup_failure_stops_owned_process(
 
     events = []
 
-    class Daemon:
+    class Daemon(robot_spec.RpcDaemon):
         def __init__(self, **kwargs):
             pass
 

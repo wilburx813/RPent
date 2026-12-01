@@ -27,7 +27,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from rpent.dashboard.events import DashboardEventSink, RuntimeStatusEvent
-from rpent.utils.daemon import ProcessDaemon
+from rpent.utils.daemon import ProcessDaemon, RpcDaemon
 from rpent.utils.rpc import connect_daemon_rpc, wait_for_ready
 
 if TYPE_CHECKING:
@@ -82,9 +82,9 @@ def try_wait_server(
 ):
     resolved_rpc: RpcClient | None = None
     try:
-        if callable(rpc) and not hasattr(rpc, "call"):
-            if daemon is None:
-                raise RuntimeError("deferred RPC factory requires an owned daemon")
+        if callable(rpc):
+            if not isinstance(daemon, RpcDaemon):
+                raise RuntimeError("deferred RPC factory requires an owned RpcDaemon")
             resolved_rpc = connect_daemon_rpc(
                 daemon, client_factory=rpc, timeout_s=timeout_s
             )

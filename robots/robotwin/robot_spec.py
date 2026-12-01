@@ -562,8 +562,12 @@ def _init_runtime(
         def connect_wam(resolved_rpc):
             from components.sim.robotwin.wam_client import RoboTwinWAMClient
 
-            client = RoboTwinWAMClient(resolved_rpc)
-            client.validate_robotwin()
+            try:
+                client = RoboTwinWAMClient(resolved_rpc)
+                client.validate_robotwin()
+            except Exception:
+                resolved_rpc.close()
+                raise
             return {"model": client, "policy_kind": "wam", "policy_backend": am.backend}
 
         runtime_kwargs.update(
