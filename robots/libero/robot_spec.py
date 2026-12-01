@@ -44,7 +44,7 @@ from rpent.utils.config import (
     get_repo_root,
     resolve_cuda_device,
 )
-from rpent.utils.daemon import ProcessDaemon
+from rpent.utils.daemon import ProcessDaemon, RpcDaemon
 from rpent.utils.rpc import make_rpc_client
 
 if TYPE_CHECKING:
@@ -501,7 +501,7 @@ def _spawn_env_server(args: argparse.Namespace, output_dir: Path):
         return None, make_rpc_client(args.env_endpoint)
 
     device = resolve_cuda_device(args, "env")
-    daemon = ProcessDaemon(
+    daemon = RpcDaemon(
         name="env_server",
         cmd=[
             sys.executable,
@@ -529,7 +529,6 @@ def _spawn_env_server(args: argparse.Namespace, output_dir: Path):
             "ROBOT_PLATFORM": "LIBERO",
         },
         log_path=str(output_dir / "env_server.log"),
-        announce_endpoint=True,
     )
     daemon.start()
     return daemon, make_rpc_client
@@ -539,7 +538,7 @@ def _spawn_sam3_server(args: argparse.Namespace, output_dir: Path):
     if args.sam3_endpoint is not None:
         return None, make_rpc_client(args.sam3_endpoint)
 
-    daemon = ProcessDaemon(
+    daemon = RpcDaemon(
         name="sam3_server",
         cmd=[
             sys.executable,
@@ -554,7 +553,6 @@ def _spawn_sam3_server(args: argparse.Namespace, output_dir: Path):
             *_sam3_cuda_args(args),
         ],
         log_path=str(output_dir / "sam3_server.log"),
-        announce_endpoint=True,
     )
     daemon.start()
     return daemon, make_rpc_client

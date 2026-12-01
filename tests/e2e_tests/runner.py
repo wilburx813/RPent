@@ -332,21 +332,20 @@ def run_sidecar(
     *,
     output_dir: Path,
 ) -> Iterator[str]:
-    """Launch an ephemeral per-case sidecar via ProcessDaemon and stop it on exit."""
+    """Launch an ephemeral per-case sidecar via RpcDaemon and stop it on exit."""
     import time
 
-    from rpent.utils.daemon import ProcessDaemon
+    from rpent.utils.daemon import RpcDaemon
     from rpent.utils.rpc import make_rpc_client, wait_for_ready
 
     cmd = [token.replace("{port}", "0") for token in sidecar["cmd"]]
     timeout_s = float(sidecar.get("ready_timeout_s", 300))
     output_dir.mkdir(parents=True, exist_ok=True)
-    daemon = ProcessDaemon(
+    daemon = RpcDaemon(
         "sidecar",
         cmd,
         env_overrides=sidecar.get("env") or None,
         log_path=str(output_dir / "sidecar-server.log"),
-        announce_endpoint=True,
     )
     client = None
     try:

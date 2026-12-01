@@ -585,7 +585,7 @@ def _spawn_env_server(
     args: argparse.Namespace,
     output_dir: Path,
 ) -> tuple["ProcessDaemon | None", Any]:
-    from rpent.utils.daemon import ProcessDaemon
+    from rpent.utils.daemon import RpcDaemon
     from rpent.utils.rpc import make_rpc_client
 
     env_cuda_device, _ = _resolve_cuda_devices(args)
@@ -598,7 +598,7 @@ def _spawn_env_server(
             raise ValueError(
                 "--robotwin-assets-path is required to launch the env server"
             )
-        env_daemon = ProcessDaemon(
+        env_daemon = RpcDaemon(
             "robotwin_env_server",
             [
                 sys.executable,
@@ -636,7 +636,6 @@ def _spawn_env_server(
                 ),
             },
             log_path=str(output_dir / "robotwin_env_server.log"),
-            announce_endpoint=True,
         )
         env_daemon.start()
         return env_daemon, make_rpc_client

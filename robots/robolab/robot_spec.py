@@ -40,7 +40,7 @@ from rpent.utils.config import (
     get_repo_root,
     resolve_cuda_device,
 )
-from rpent.utils.daemon import ProcessDaemon
+from rpent.utils.daemon import ProcessDaemon, RpcDaemon
 from rpent.utils.rpc import make_rpc_client
 
 ROBOLAB_DASHBOARD_SPEC: DashboardSpec = {
@@ -250,7 +250,7 @@ def _spawn_env(args: argparse.Namespace, output_dir: Path):
     device = args.device
     if resolve_cuda_device(args, "env") is not None and device.startswith("cuda"):
         device = "cuda:0"
-    daemon = ProcessDaemon(
+    daemon = RpcDaemon(
         name="env_server",
         cmd=[
             str(sim_python),
@@ -271,7 +271,6 @@ def _spawn_env(args: argparse.Namespace, output_dir: Path):
         ],
         env_overrides=env_overrides,
         log_path=str(output_dir / "env_server.log"),
-        announce_endpoint=True,
     )
     daemon.start()
     return daemon, make_rpc_client

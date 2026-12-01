@@ -53,7 +53,7 @@ from rpent.utils.config import (
     get_repo_root,
     resolve_cuda_device,
 )
-from rpent.utils.daemon import ProcessDaemon
+from rpent.utils.daemon import ProcessDaemon, RpcDaemon
 from rpent.utils.rpc import make_rpc_client
 
 if TYPE_CHECKING:
@@ -398,7 +398,7 @@ def _spawn_env_server(args: argparse.Namespace, output_dir: Path):
     """
     if args.env_endpoint is None:
         device = resolve_cuda_device(args, "env")
-        daemon = ProcessDaemon(
+        daemon = RpcDaemon(
             name="env_server",
             cmd=[
                 sys.executable,
@@ -432,7 +432,6 @@ def _spawn_env_server(args: argparse.Namespace, output_dir: Path):
                 "RLDX_RESET_SEED": "",
             },
             log_path=str(Path(output_dir) / "env_server.log"),
-            announce_endpoint=True,
         )
         daemon.start()
         return daemon, make_rpc_client

@@ -125,19 +125,11 @@ class ProcessDaemon:
         env_overrides: dict[str, str] | None = None,
         log_path: str | None = None,
         cwd: str | None = None,
-        announce_endpoint: bool = False,
     ) -> None:
         self.name = name
         self.cmd = list(cmd)
         self.subprocess_env = os.environ.copy()
         self.subprocess_env.update(env_overrides or {})
-        self.endpoint_file: Path | None = None
-        if announce_endpoint:
-            self.endpoint_file = (
-                Path(tempfile.gettempdir())
-                / f"rpent-endpoint-{os.getpid()}-{uuid.uuid4().hex}.txt"
-            )
-            self.cmd.extend(["--endpoint-file", str(self.endpoint_file)])
         # Put the RLinf checkout first on the child's PYTHONPATH
         rlinf_path = str(get_rlinf_repo_path())
         pythonpath = self.subprocess_env.get("PYTHONPATH", "")
@@ -149,41 +141,6 @@ class ProcessDaemon:
         self._proc: subprocess.Popen | None = None
         self._log_f = None
 
-    def _cleanup_endpoint_file(self) -> None:
-        if self.endpoint_file is not None:
-            self.endpoint_file.unlink(missing_ok=True)
-
-    def wait_for_endpoint(
-        self,
-        *,
-        timeout_s: float = 300.0,
-        poll_interval_s: float = 0.1,
-    ) -> str:
-        """Wait for the subprocess to publish its bound URL to ``endpoint_file``."""
-        if self.endpoint_file is None:
-            raise RuntimeError(
-                f"{self.name} was not created with announce_endpoint=True"
-            )
-        deadline = time.monotonic() + timeout_s
-        while time.monotonic() < deadline:
-            try:
-                endpoint = self.endpoint_file.read_text(encoding="utf-8").strip()
-            except FileNotFoundError:
-                endpoint = ""
-            if endpoint:
-                return endpoint
-            rc = self.poll()
-            if rc is not None:
-                raise RuntimeError(
-                    f"{self.name} exited with code {rc} before announcing its "
-                    f"endpoint; check its log"
-                    + (f" ({self.log_path})" if self.log_path else "")
-                )
-            time.sleep(min(poll_interval_s, max(0.0, deadline - time.monotonic())))
-        raise TimeoutError(
-            f"{self.name} did not announce its endpoint within {timeout_s:.0f}s"
-        )
-
     def poll(self) -> int | None:
         """Return the subprocess exit code, or None if it's still running.
 
@@ -194,7 +151,6 @@ class ProcessDaemon:
 
     def start(self) -> None:
         """Spawn the subprocess. Returns immediately; does not wait for readiness."""
-        self._cleanup_endpoint_file()
         self._log_f = (
             open(self.log_path, "a") if self.log_path else open(os.devnull, "w")
         )
@@ -240,4 +196,78 @@ class ProcessDaemon:
             except Exception:
                 pass
             self._log_f = None
+
+
+class RpcDaemon(ProcessDaemon):
+    """Subprocess daemon for RPent RPC servers with ``--endpoint-file`` handoff."""
+
+    def __init__(
+        self,
+        name: str,
+        cmd: list[str],
+        *,
+        env_overrides: dict[str, str] | None = None,
+        log_path: str | None = None,
+        cwd: str | None = None,
+        endpoint_file: str | Path | None = None,
+    ) -> None:
+        if endpoint_file is not None:
+            self.endpoint_file = Path(endpoint_file)
+        elif log_path is not None:
+            log = Path(log_path)
+            self.endpoint_file = (
+                log.parent
+                / f".{log.stem}-{os.getpid()}-{uuid.uuid4().hex[:8]}.endpoint"
+            )
+        else:
+            self.endpoint_file = (
+                Path(tempfile.gettempdir())
+                / f"rpent-endpoint-{os.getpid()}-{uuid.uuid4().hex}.txt"
+            )
+        super().__init__(
+            name,
+            [*cmd, "--endpoint-file", str(self.endpoint_file)],
+            env_overrides=env_overrides,
+            log_path=log_path,
+            cwd=cwd,
+        )
+
+    def _cleanup_endpoint_file(self) -> None:
+        self.endpoint_file.unlink(missing_ok=True)
+
+    def wait_for_endpoint(
+        self,
+        *,
+        timeout_s: float = 300.0,
+        poll_interval_s: float = 0.1,
+    ) -> str:
+        """Wait for the subprocess to publish its bound URL to ``endpoint_file``."""
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            try:
+                endpoint = self.endpoint_file.read_text(encoding="utf-8").strip()
+            except FileNotFoundError:
+                endpoint = ""
+            if endpoint:
+                return endpoint
+            rc = self.poll()
+            if rc is not None:
+                raise RuntimeError(
+                    f"{self.name} exited with code {rc} before announcing its "
+                    f"endpoint; check its log"
+                    + (f" ({self.log_path})" if self.log_path else "")
+                )
+            time.sleep(min(poll_interval_s, max(0.0, deadline - time.monotonic())))
+        raise TimeoutError(
+            f"{self.name} did not announce its endpoint within {timeout_s:.0f}s"
+        )
+
+    def start(self) -> None:
         self._cleanup_endpoint_file()
+        super().start()
+
+    def stop(self, timeout: float = 15.0) -> None:
+        try:
+            super().stop(timeout=timeout)
+        finally:
+            self._cleanup_endpoint_file()

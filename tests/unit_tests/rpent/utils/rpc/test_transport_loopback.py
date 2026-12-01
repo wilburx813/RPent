@@ -380,14 +380,14 @@ def test_captured_step_caches_the_observation_inside_the_receipt(
 @pytest.mark.parametrize("transport", ["http", "socket"])
 @pytest.mark.parametrize("enable_sessions", [False, True])
 def test_port_zero_daemon_handoff_via_try_wait_server(
-    transport: Transport, enable_sessions: bool
+    tmp_path, transport: Transport, enable_sessions: bool
 ) -> None:
     import sys
     from functools import partial
 
     from rpent.dashboard.events import NullDashboardEventSink
     from rpent.robots.runtime import try_wait_server
-    from rpent.utils.daemon import ProcessDaemon
+    from rpent.utils.daemon import RpcDaemon
     from rpent.utils.rpc import make_rpc_client
 
     script = (
@@ -409,12 +409,13 @@ def test_port_zero_daemon_handoff_via_try_wait_server(
         f"session_sweep_s={1.0 if enable_sessions else None!r}, "
         "endpoint_file=args.endpoint_file)\n"
     )
-    daemon = ProcessDaemon(
+    log_path = tmp_path / f"port0_{transport}.log"
+    daemon = RpcDaemon(
         name=f"port0_{transport}",
         cmd=[sys.executable, "-c", script, "--parent-watch"],
-        announce_endpoint=True,
+        log_path=str(log_path),
     )
-    assert daemon.endpoint_file is not None
+    assert daemon.endpoint_file.parent == tmp_path
     assert daemon.cmd[-2:] == ["--endpoint-file", str(daemon.endpoint_file)]
     rpc = None
     try:
@@ -444,13 +445,12 @@ def test_port_zero_daemon_handoff_via_try_wait_server(
 def test_port_zero_daemon_early_crash_fails_fast() -> None:
     import sys
 
-    from rpent.utils.daemon import ProcessDaemon
+    from rpent.utils.daemon import RpcDaemon
     from rpent.utils.rpc import connect_daemon_rpc
 
-    daemon = ProcessDaemon(
+    daemon = RpcDaemon(
         name="crashing_server",
         cmd=[sys.executable, "-c", "import sys; sys.exit(17)"],
-        announce_endpoint=True,
     )
     try:
         daemon.start()
@@ -458,5 +458,4 @@ def test_port_zero_daemon_early_crash_fails_fast() -> None:
             connect_daemon_rpc(daemon, timeout_s=5.0)
     finally:
         daemon.stop()
-    assert daemon.endpoint_file is not None
     assert not daemon.endpoint_file.exists()

@@ -44,7 +44,7 @@ from rpent.utils.config import (
     get_repo_root,
     resolve_cuda_device,
 )
-from rpent.utils.daemon import ProcessDaemon
+from rpent.utils.daemon import ProcessDaemon, RpcDaemon
 from rpent.utils.rpc import make_rpc_client
 
 if TYPE_CHECKING:
@@ -455,7 +455,7 @@ def _spawn_env_server(
     overrides = _runtime_overrides(args)
     if device is not None:
         overrides["CUDA_VISIBLE_DEVICES"] = str(device)
-    daemon = ProcessDaemon(
+    daemon = RpcDaemon(
         name="robodojo_env_server",
         cmd=[
             sim_python,
@@ -494,7 +494,6 @@ def _spawn_env_server(
         + (["--random"] if getattr(args, "random", False) else []),
         env_overrides=overrides,
         log_path=str(Path(output_dir) / "robodojo_env_server.log"),
-        announce_endpoint=True,
     )
     daemon.start()
     return daemon, make_rpc_client
@@ -505,7 +504,7 @@ def _spawn_sam3_server(args: argparse.Namespace, output_dir: Path):
     if args.sam3_endpoint is not None:
         return None, make_rpc_client(args.sam3_endpoint)
 
-    daemon = ProcessDaemon(
+    daemon = RpcDaemon(
         name="sam3_server",
         cmd=[
             sys.executable,
@@ -520,7 +519,6 @@ def _spawn_sam3_server(args: argparse.Namespace, output_dir: Path):
         ]
         + _sam3_cuda_args(args),
         log_path=str(Path(output_dir) / "sam3_server.log"),
-        announce_endpoint=True,
     )
     daemon.start()
     return daemon, make_rpc_client

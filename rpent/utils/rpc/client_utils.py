@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 from rpent.utils.logging import get_logger
 
 if TYPE_CHECKING:
-    from rpent.utils.daemon import ProcessDaemon
+    from rpent.utils.daemon import ProcessDaemon, RpcDaemon
     from rpent.utils.rpc.rpc_client import RpcClient
 
 logger = get_logger("client_utils")
@@ -109,7 +109,7 @@ def wait_for_ready(
 
 
 def connect_daemon_rpc(
-    daemon: "ProcessDaemon",
+    daemon: "RpcDaemon",
     *,
     client_factory: Callable[[str], "RpcClient"] = make_rpc_client,
     timeout_s: float = 300.0,

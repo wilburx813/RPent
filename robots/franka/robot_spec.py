@@ -36,7 +36,7 @@ from rpent.robots.prompt_bundle import PromptBundle
 from rpent.robots.robot_spec import RobotSpec, RunConfig
 from rpent.robots.runtime import try_spawn_server, try_wait_server
 from rpent.utils.config import get_memory_dir, get_repo_root
-from rpent.utils.daemon import ProcessDaemon
+from rpent.utils.daemon import ProcessDaemon, RpcDaemon
 from rpent.utils.rpc import make_rpc_client
 
 FRANKA_DASHBOARD_SPEC: DashboardSpec = {
@@ -186,11 +186,10 @@ def _spawn_env_server(args: argparse.Namespace, output_dir: Path):
     """
     if args.env_endpoint is not None:
         return None, make_rpc_client(args.env_endpoint)
-    daemon = ProcessDaemon(
+    daemon = RpcDaemon(
         name="franka_env_server",
         cmd=_env_server_command(args, host="127.0.0.1", port=0),
         log_path=str(output_dir / "franka_env_server.log"),
-        announce_endpoint=True,
     )
     daemon.start()
     return daemon, make_rpc_client

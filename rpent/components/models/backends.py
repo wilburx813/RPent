@@ -26,7 +26,7 @@ from pathlib import Path
 from types import ModuleType
 
 from rpent.utils.config import get_repo_root, resolve_cuda_device
-from rpent.utils.daemon import ProcessDaemon
+from rpent.utils.daemon import RpcDaemon
 from rpent.utils.rpc import RpcClient, make_rpc_client
 
 WAM_BACKENDS = {
@@ -240,7 +240,7 @@ class AMConfig:
         *,
         name: str,
         env_overrides: dict[str, str] | None = None,
-    ) -> ProcessDaemon:
+    ) -> RpcDaemon:
         """Start Python worker arguments with this deployment's cwd and devices."""
         overrides = {
             "PYTHONPATH": os.pathsep.join(
@@ -250,13 +250,12 @@ class AMConfig:
         }
         if self.cuda_device is not None:
             overrides["CUDA_VISIBLE_DEVICES"] = self.cuda_device
-        daemon = ProcessDaemon(
+        daemon = RpcDaemon(
             name=name,
             cmd=[self.python, *command],
             cwd=str(self.root),
             env_overrides=overrides,
             log_path=str(output_dir / f"{name}.log"),
-            announce_endpoint=True,
         )
         try:
             daemon.start()
@@ -373,7 +372,7 @@ def select_am(args: argparse.Namespace, platform: str) -> AMConfig:
 
 def start_wam_service(
     config: AMConfig, output_dir: Path
-) -> tuple[ProcessDaemon | None, RpcClient | Callable[[str], RpcClient]]:
+) -> tuple[RpcDaemon | None, RpcClient | Callable[[str], RpcClient]]:
     """Connect a WAM endpoint or launch its model-owned RPC entry point."""
     runtime_config = _runtime_config(config.backend)
     if config.endpoint:

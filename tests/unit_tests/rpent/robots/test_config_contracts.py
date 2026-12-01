@@ -115,10 +115,10 @@ def test_local_vla_gpu_override_reaches_worker(
 
     module = importlib.import_module(f"robots.{robot_name}.robot_spec")
     factory = Mock()
-    monkeypatch.setattr(runtime, "ProcessDaemon", factory)
-    monkeypatch.setattr(daemon, "ProcessDaemon", factory)
-    if hasattr(module, "ProcessDaemon"):
-        monkeypatch.setattr(module, "ProcessDaemon", factory)
+    monkeypatch.setattr(runtime, "RpcDaemon", factory)
+    monkeypatch.setattr(daemon, "RpcDaemon", factory)
+    if hasattr(module, "RpcDaemon"):
+        monkeypatch.setattr(module, "RpcDaemon", factory)
     interpreter = tmp_path / "python"
     interpreter.touch(mode=0o755)
     args = _parser(robot_name, dashboard=True).parse_args(
@@ -200,7 +200,7 @@ def test_sam3_gpu_override_reaches_worker(
 ):
     module = importlib.import_module(f"robots.{robot_name}.robot_spec")
     factory = Mock()
-    monkeypatch.setattr(module, "ProcessDaemon", factory)
+    monkeypatch.setattr(module, "RpcDaemon", factory)
     args = _parser(robot_name, dashboard=True).parse_args(
         ([] if device is None else ["--sam3-cuda-device", str(device)])
         + ([] if shared_device is None else ["--cuda-device", str(shared_device)])

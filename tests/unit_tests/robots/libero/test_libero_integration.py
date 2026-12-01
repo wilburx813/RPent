@@ -481,7 +481,7 @@ def test_spawned_env_server_keeps_caller_mujoco_gl(
         monkeypatch.delenv("MUJOCO_GL", raising=False)
     else:
         monkeypatch.setenv("MUJOCO_GL", environ)
-    monkeypatch.setattr(robot_spec, "ProcessDaemon", FakeDaemon)
+    monkeypatch.setattr(robot_spec, "RpcDaemon", FakeDaemon)
     args = SimpleNamespace(
         env_endpoint=None,
         suite="libero_object",

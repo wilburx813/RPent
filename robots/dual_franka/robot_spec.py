@@ -48,7 +48,7 @@ from rpent.utils.config import (
     get_repo_root,
     resolve_cuda_device,
 )
-from rpent.utils.daemon import ProcessDaemon
+from rpent.utils.daemon import ProcessDaemon, RpcDaemon
 from rpent.utils.rpc import make_rpc_client
 
 DUAL_FRANKA_DASHBOARD_SPEC: DashboardSpec = {
@@ -326,7 +326,7 @@ def _spawn_env_server(
     """
     if args.env_endpoint is not None:
         return None, make_rpc_client(args.env_endpoint)
-    daemon = ProcessDaemon(
+    daemon = RpcDaemon(
         name="dual_franka_env_server",
         cmd=_env_server_command(
             args, host="127.0.0.1", port=0, task_description=task_description
@@ -336,7 +336,6 @@ def _spawn_env_server(
         # uploaded directory and can repeatedly miss the worker startup timeout.
         env_overrides={"RAY_ENABLE_UV_RUN_RUNTIME_ENV": "0"},
         log_path=str(output_dir / "dual_franka_env_server.log"),
-        announce_endpoint=True,
     )
     daemon.start()
     return daemon, make_rpc_client
@@ -370,7 +369,7 @@ def _spawn_sam3_server(args: argparse.Namespace, output_dir: Path):
             "dual-Franka SAM3 auto-start requires SAM3_CHECKPOINT_PATH, "
             "or pass --sam3-endpoint to attach to an existing SAM3 server"
         )
-    daemon = ProcessDaemon(
+    daemon = RpcDaemon(
         name="sam3_server",
         cmd=[
             sys.executable,
@@ -385,7 +384,6 @@ def _spawn_sam3_server(args: argparse.Namespace, output_dir: Path):
             *_sam3_cuda_args(args),
         ],
         log_path=str(output_dir / "sam3_server.log"),
-        announce_endpoint=True,
     )
     daemon.start()
     return daemon, make_rpc_client

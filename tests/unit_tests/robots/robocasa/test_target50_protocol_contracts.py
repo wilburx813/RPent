@@ -216,7 +216,7 @@ def test_spawned_environment_preserves_backend_and_uses_cli_seed(
         monkeypatch.delenv("MUJOCO_GL", raising=False)
     else:
         monkeypatch.setenv("MUJOCO_GL", mujoco_gl)
-    monkeypatch.setattr(robot_spec, "ProcessDaemon", FakeDaemon)
+    monkeypatch.setattr(robot_spec, "RpcDaemon", FakeDaemon)
     args = SimpleNamespace(
         env_endpoint=None,
         task_name="OpenDrawer",
@@ -230,7 +230,6 @@ def test_spawned_environment_preserves_backend_and_uses_cli_seed(
     seed_index = captured["cmd"].index("--seed")
     assert captured["cmd"][seed_index + 1] == "7"
     assert captured["cmd"][captured["cmd"].index("--port") + 1] == "0"
-    assert captured["announce_endpoint"] is True
     assert captured["env_overrides"]["RLDX_RESET_SEED"] == ""
     assert captured["env_overrides"]["MUJOCO_GL"] == (mujoco_gl or "egl")
     assert captured["started"] is True

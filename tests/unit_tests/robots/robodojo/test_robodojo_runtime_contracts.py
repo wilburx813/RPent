@@ -149,8 +149,8 @@ def test_cuda_selection_is_only_overridden_explicitly(
         def start(self):
             pass
 
-    monkeypatch.setattr(robot_spec, "ProcessDaemon", Daemon)
-    monkeypatch.setattr(runtime, "ProcessDaemon", Daemon)
+    monkeypatch.setattr(robot_spec, "RpcDaemon", Daemon)
+    monkeypatch.setattr(runtime, "RpcDaemon", Daemon)
     flags = [] if explicit is None else ["--cuda-device", str(explicit)]
     args = _args("--source-root", str(tmp_path), "--vla-backend", backend, *flags)
     assert args.cuda_device == explicit
@@ -217,8 +217,8 @@ def test_env_spawn_uses_explicit_interpreter_and_child_paths(monkeypatch, tmp_pa
         def start(self):
             recorded["started"] = True
 
-    monkeypatch.setattr(robot_spec, "ProcessDaemon", Daemon)
-    monkeypatch.setattr(runtime, "ProcessDaemon", Daemon)
+    monkeypatch.setattr(robot_spec, "RpcDaemon", Daemon)
+    monkeypatch.setattr(runtime, "RpcDaemon", Daemon)
     args = _args("--source-root", str(tmp_path), "--sim-python", sys.executable)
     robot_spec._spawn_env_server(args, tmp_path)
     assert recorded["cmd"][0] == sys.executable
@@ -879,8 +879,8 @@ def test_model_startup_failure_stops_owned_process(
     def fail(*args, **kwargs):
         raise RuntimeError("model startup failed")
 
-    monkeypatch.setattr(robot_spec, "ProcessDaemon", Daemon)
-    monkeypatch.setattr(runtime, "ProcessDaemon", Daemon)
+    monkeypatch.setattr(robot_spec, "RpcDaemon", Daemon)
+    monkeypatch.setattr(runtime, "RpcDaemon", Daemon)
     monkeypatch.setattr(robot_spec, "make_rpc_client", fail)
     config = _args(
         "--vla-backend",
@@ -957,8 +957,8 @@ def test_model_spawn_owns_process_and_borrows_endpoint(monkeypatch, tmp_path, ba
         def start(self):
             recorded["started"] = True
 
-    monkeypatch.setattr(robot_spec, "ProcessDaemon", Daemon)
-    monkeypatch.setattr(runtime, "ProcessDaemon", Daemon)
+    monkeypatch.setattr(robot_spec, "RpcDaemon", Daemon)
+    monkeypatch.setattr(runtime, "RpcDaemon", Daemon)
     monkeypatch.setattr(
         robot_spec, "make_rpc_client", lambda endpoint, **kw: (endpoint, kw)
     )
@@ -979,7 +979,6 @@ def test_model_spawn_owns_process_and_borrows_endpoint(monkeypatch, tmp_path, ba
         config, tmp_path, rpc_options=options
     )
     assert daemon and recorded["started"]
-    assert recorded["announce_endpoint"] is True
     assert recorded["cmd"][:4] == [
         sys.executable,
         "-u",

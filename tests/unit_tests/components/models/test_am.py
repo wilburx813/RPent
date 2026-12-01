@@ -352,7 +352,7 @@ def test_worker_launch_and_external_options(
     args.env_cuda_device = args.sam3_cuda_device = 0
     daemon, rpc = Mock(), Mock()
     factory = Mock(return_value=daemon)
-    monkeypatch.setattr(runtime, "ProcessDaemon", factory)
+    monkeypatch.setattr(runtime, "RpcDaemon", factory)
     rpc_factory = Mock(return_value=rpc)
     monkeypatch.setattr(runtime, "make_rpc_client", rpc_factory)
     selected = runtime.select_am(args, platform)
@@ -362,7 +362,6 @@ def test_worker_launch_and_external_options(
     rpc_factory.assert_called_once_with("http://127.0.0.1:8116", enable_sessions=False)
     command = factory.call_args.kwargs["cmd"]
     assert command[command.index("--port") + 1] == "0"
-    assert factory.call_args.kwargs["announce_endpoint"] is True
     assert factory.call_args.kwargs["env_overrides"]["CUDA_VISIBLE_DEVICES"] == (
         model_device or "1"
     )
