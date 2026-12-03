@@ -27,9 +27,7 @@ def test_worker_needs_no_user_revision(monkeypatch, tmp_path):
         def start(self):
             pass
 
-    monkeypatch.setattr(runtime, "ProcessDaemon", Daemon)
-    monkeypatch.setattr(robot_spec, "pick_free_port", lambda: 12345)
-    monkeypatch.setattr(robot_spec, "HttpRpcClient", lambda *args, **kwargs: "rpc")
+    monkeypatch.setattr(runtime, "RpcDaemon", Daemon)
     args = SimpleNamespace(
         am_endpoint=None,
         am_checkpoint="checkpoint",

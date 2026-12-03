@@ -324,9 +324,7 @@ def test_dual_franka_spawns_shared_vla_server(monkeypatch, tmp_path):
         ]
     )
     factory = Mock()
-    monkeypatch.setattr(runtime, "ProcessDaemon", factory)
-    monkeypatch.setattr(robot_spec, "pick_free_port", lambda: 6000)
-    monkeypatch.setattr(robot_spec, "HttpRpcClient", Mock())
+    monkeypatch.setattr(runtime, "RpcDaemon", factory)
     robot_spec._spawn_vla_server(args, tmp_path)
     command = factory.call_args.kwargs["cmd"]
     assert command[1:5] == [

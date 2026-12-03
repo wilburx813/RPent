@@ -375,3 +375,170 @@ def test_captured_step_caches_the_observation_inside_the_receipt(
         receipt = env.step(1, capture=True)
         assert env.last_obs is receipt["result"][0]
         assert env.last_obs == {"position": 1}
+
+
+@pytest.mark.parametrize("transport", ["http", "socket"])
+@pytest.mark.parametrize("enable_sessions", [False, True])
+def test_port_zero_daemon_handoff_via_try_wait_server(
+    tmp_path, transport: Transport, enable_sessions: bool
+) -> None:
+    import sys
+    from functools import partial
+
+    from rpent.dashboard.events import NullDashboardEventSink
+    from rpent.robots.runtime import try_wait_server
+    from rpent.utils.daemon import RpcDaemon
+    from rpent.utils.rpc import make_rpc_client
+
+    script = (
+        "import argparse, time\n"
+        "from rpent.utils.rpc.rpc_facade import RpcFacade\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('--parent-watch', action='store_true')\n"
+        "p.add_argument('--endpoint-file', default=None)\n"
+        "args = p.parse_args()\n"
+        "time.sleep(0.15)\n"
+        "class Demo(RpcFacade):\n"
+        "    def __init__(self):\n"
+        f"        super().__init__(enable_sessions={enable_sessions!r})\n"
+        "        self._rpc = {'echo': self._echo}\n"
+        "    def _echo(self, value, *, session_id=None):\n"
+        "        return {'value': value, 'session_id': session_id}\n"
+        f"Demo().serve(transport={transport!r}, host='127.0.0.1', port=0, "
+        f"parent_watch=args.parent_watch, "
+        f"session_sweep_s={1.0 if enable_sessions else None!r}, "
+        "endpoint_file=args.endpoint_file)\n"
+    )
+    log_path = tmp_path / f"port0_{transport}.log"
+    daemon = RpcDaemon(
+        name=f"port0_{transport}",
+        cmd=[sys.executable, "-c", script, "--parent-watch"],
+        log_path=str(log_path),
+    )
+    assert daemon.endpoint_file.parent == tmp_path
+    assert daemon.cmd[-2:] == ["--endpoint-file", str(daemon.endpoint_file)]
+    rpc = None
+    try:
+        daemon.start()
+        rpc = try_wait_server(
+            {"demo": daemon},
+            NullDashboardEventSink(),
+            "demo",
+            partial(make_rpc_client, enable_sessions=enable_sessions),
+            daemon,
+            10.0,
+            connect_fn=lambda client: client,
+        )
+        reply = rpc.call("echo", args=("ok",), timeout_s=2.0)
+        assert reply["value"] == "ok"
+        if enable_sessions:
+            assert reply["session_id"] is not None
+        else:
+            assert reply["session_id"] is None
+    finally:
+        if rpc is not None:
+            rpc.close()
+        daemon.stop()
+    assert not daemon.endpoint_file.exists()
+
+
+def test_port_zero_daemon_early_crash_fails_fast() -> None:
+    import sys
+
+    from rpent.utils.daemon import RpcDaemon
+    from rpent.utils.rpc import connect_daemon_rpc
+
+    daemon = RpcDaemon(
+        name="crashing_server",
+        cmd=[sys.executable, "-c", "import sys; sys.exit(17)"],
+    )
+    try:
+        daemon.start()
+        with pytest.raises(RuntimeError, match="exited with code 17"):
+            connect_daemon_rpc(daemon, timeout_s=5.0)
+    finally:
+        daemon.stop()
+    assert not daemon.endpoint_file.exists()
+
+
+def test_port_zero_daemon_relative_log_path_with_distinct_cwd(
+    tmp_path, monkeypatch
+) -> None:
+    import sys
+
+    from rpent.utils.config import get_repo_root
+    from rpent.utils.daemon import RpcDaemon
+    from rpent.utils.rpc import connect_daemon_rpc
+
+    parent_dir = tmp_path / "parent"
+    child_dir = tmp_path / "child"
+    (parent_dir / "logs").mkdir(parents=True)
+    child_dir.mkdir()
+    monkeypatch.chdir(parent_dir)
+
+    script = (
+        "import argparse\n"
+        "from rpent.utils.rpc.rpc_facade import RpcFacade\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('--parent-watch', action='store_true')\n"
+        "p.add_argument('--endpoint-file', default=None)\n"
+        "args = p.parse_args()\n"
+        "class Demo(RpcFacade):\n"
+        "    def __init__(self):\n"
+        "        super().__init__()\n"
+        "        self._rpc = {'ping': lambda: 'pong'}\n"
+        "Demo().serve(transport='http', host='127.0.0.1', port=0, "
+        "parent_watch=args.parent_watch, endpoint_file=args.endpoint_file)\n"
+    )
+    daemon = RpcDaemon(
+        name="relative_cwd_server",
+        cmd=[sys.executable, "-c", script, "--parent-watch"],
+        env_overrides={"PYTHONPATH": str(get_repo_root())},
+        log_path="logs/server.log",
+        cwd=str(child_dir),
+    )
+    assert daemon.endpoint_file.is_absolute()
+    assert daemon.endpoint_file.parent == parent_dir / "logs"
+    rpc = None
+    try:
+        daemon.start()
+        rpc = connect_daemon_rpc(daemon, timeout_s=10.0)
+        assert rpc.call("ping", timeout_s=2.0) == "pong"
+    finally:
+        if rpc is not None:
+            rpc.close()
+        daemon.stop()
+    assert not daemon.endpoint_file.exists()
+
+
+def test_run_sidecar_port_zero_handoff(tmp_path) -> None:
+    import sys
+
+    from rpent.utils.rpc import make_rpc_client
+    from tests.e2e_tests.runner import run_sidecar
+
+    script = (
+        "import argparse\n"
+        "from rpent.utils.rpc.rpc_facade import RpcFacade\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('--port', type=int, required=True)\n"
+        "p.add_argument('--endpoint-file', default=None)\n"
+        "args = p.parse_args()\n"
+        "class Demo(RpcFacade):\n"
+        "    def __init__(self):\n"
+        "        super().__init__()\n"
+        "        self._rpc = {'echo': lambda x: x}\n"
+        "Demo().serve(transport='http', host='127.0.0.1', port=args.port, "
+        "endpoint_file=args.endpoint_file)\n"
+    )
+    sidecar = {
+        "cmd": [sys.executable, "-c", script, "--port", "{port}"],
+        "ready_timeout_s": 10,
+    }
+    with run_sidecar(sidecar, output_dir=tmp_path) as endpoint:
+        assert endpoint.startswith("http://127.0.0.1:")
+        client = make_rpc_client(endpoint)
+        try:
+            assert client.call("echo", args=("hi",), timeout_s=2.0) == "hi"
+        finally:
+            client.close()

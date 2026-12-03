@@ -20,7 +20,11 @@ import os
 import select
 import socket
 import subprocess
+import tempfile
 import threading
+import time
+import uuid
+from pathlib import Path
 from typing import Callable
 
 from rpent.utils.config import get_repo_root, get_rlinf_repo_path
@@ -83,6 +87,17 @@ def watch_parent_death(on_death: Callable[[], None]) -> ParentDeathWatcher:
     return ParentDeathWatcher(on_death)
 
 
+def write_announced_endpoint(url: str, endpoint_file: str | Path | None) -> None:
+    """Atomically publish *url* to *endpoint_file* when given."""
+    if not endpoint_file:
+        return
+    target = Path(endpoint_file)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    tmp.write_text(url, encoding="utf-8")
+    os.replace(tmp, target)
+
+
 # ---------------------------------------------------------------------------
 # Parent side
 # ---------------------------------------------------------------------------
@@ -112,7 +127,7 @@ class ProcessDaemon:
         cwd: str | None = None,
     ) -> None:
         self.name = name
-        self.cmd = cmd
+        self.cmd = list(cmd)
         self.subprocess_env = os.environ.copy()
         self.subprocess_env.update(env_overrides or {})
         # Put the RLinf checkout first on the child's PYTHONPATH
@@ -181,3 +196,80 @@ class ProcessDaemon:
             except Exception:
                 pass
             self._log_f = None
+
+
+class RpcDaemon(ProcessDaemon):
+    """Subprocess daemon for RPent RPC servers with ``--endpoint-file`` handoff."""
+
+    def __init__(
+        self,
+        name: str,
+        cmd: list[str],
+        *,
+        env_overrides: dict[str, str] | None = None,
+        log_path: str | None = None,
+        cwd: str | None = None,
+        endpoint_file: str | Path | None = None,
+    ) -> None:
+        if endpoint_file is not None:
+            self.endpoint_file = Path(
+                os.path.abspath(os.path.expanduser(endpoint_file))
+            )
+        elif log_path is not None:
+            log = Path(os.path.abspath(os.path.expanduser(log_path)))
+            self.endpoint_file = (
+                log.parent
+                / f".{log.stem}-{os.getpid()}-{uuid.uuid4().hex[:8]}.endpoint"
+            )
+        else:
+            self.endpoint_file = (
+                Path(tempfile.gettempdir())
+                / f"rpent-endpoint-{os.getpid()}-{uuid.uuid4().hex}.txt"
+            )
+        super().__init__(
+            name,
+            [*cmd, "--endpoint-file", str(self.endpoint_file)],
+            env_overrides=env_overrides,
+            log_path=log_path,
+            cwd=cwd,
+        )
+
+    def _cleanup_endpoint_file(self) -> None:
+        self.endpoint_file.unlink(missing_ok=True)
+
+    def wait_for_endpoint(
+        self,
+        *,
+        timeout_s: float = 300.0,
+        poll_interval_s: float = 0.1,
+    ) -> str:
+        """Wait for the subprocess to publish its bound URL to ``endpoint_file``."""
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            try:
+                endpoint = self.endpoint_file.read_text(encoding="utf-8").strip()
+            except FileNotFoundError:
+                endpoint = ""
+            if endpoint:
+                return endpoint
+            rc = self.poll()
+            if rc is not None:
+                raise RuntimeError(
+                    f"{self.name} exited with code {rc} before announcing its "
+                    f"endpoint; check its log"
+                    + (f" ({self.log_path})" if self.log_path else "")
+                )
+            time.sleep(min(poll_interval_s, max(0.0, deadline - time.monotonic())))
+        raise TimeoutError(
+            f"{self.name} did not announce its endpoint within {timeout_s:.0f}s"
+        )
+
+    def start(self) -> None:
+        self._cleanup_endpoint_file()
+        super().start()
+
+    def stop(self, timeout: float = 15.0) -> None:
+        try:
+            super().stop(timeout=timeout)
+        finally:
+            self._cleanup_endpoint_file()

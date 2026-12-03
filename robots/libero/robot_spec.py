@@ -20,7 +20,6 @@ import argparse
 import os
 import sys
 from datetime import datetime
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -45,9 +44,8 @@ from rpent.utils.config import (
     get_repo_root,
     resolve_cuda_device,
 )
-from rpent.utils.daemon import ProcessDaemon, pick_free_port
+from rpent.utils.daemon import ProcessDaemon, RpcDaemon
 from rpent.utils.rpc import make_rpc_client
-from rpent.utils.rpc.http_rpc import HttpRpcClient
 
 if TYPE_CHECKING:
     from rpent.utils.rpc import RpcClient
@@ -456,14 +454,11 @@ def _sam3_cuda_args(args: argparse.Namespace) -> list[str]:
     )
 
 
-def _spawn_vla_server(
-    args: argparse.Namespace, output_dir: Path
-) -> tuple[ProcessDaemon | None, RpcClient]:
+def _spawn_vla_server(args: argparse.Namespace, output_dir: Path):
     """Connect to Pi0.5 or launch its shared component server."""
     am = select_am(args, "libero")
     if am.endpoint:
         return None, make_rpc_client(am.endpoint)
-    host, port = "127.0.0.1", pick_free_port()
     daemon = am.spawn_worker(
         [
             "-m",
@@ -473,9 +468,9 @@ def _spawn_vla_server(
             "--transport",
             "http",
             "--host",
-            host,
+            "127.0.0.1",
             "--port",
-            str(port),
+            "0",
             "--parent-watch",
             *(["--model-path", am.checkpoint] if am.checkpoint else []),
             *am.model_arguments,
@@ -483,7 +478,7 @@ def _spawn_vla_server(
         output_dir,
         name="vla_server",
     )
-    return daemon, HttpRpcClient(f"http://{host}:{port}")
+    return daemon, make_rpc_client
 
 
 def _make_model_client(rpc: RpcClient, wam: AMConfig | None) -> Any:
@@ -503,16 +498,12 @@ def _make_model_client(rpc: RpcClient, wam: AMConfig | None) -> Any:
     return Pi05VLAClient(rpc, embodiment="libero")
 
 
-def _spawn_env_server(
-    args: argparse.Namespace,
-    output_dir: Path,
-) -> tuple[ProcessDaemon | None, RpcClient]:
+def _spawn_env_server(args: argparse.Namespace, output_dir: Path):
     if args.env_endpoint is not None:
         return None, make_rpc_client(args.env_endpoint)
 
-    host, port = "127.0.0.1", pick_free_port()
     device = resolve_cuda_device(args, "env")
-    daemon = ProcessDaemon(
+    daemon = RpcDaemon(
         name="env_server",
         cmd=[
             sys.executable,
@@ -528,9 +519,9 @@ def _spawn_env_server(
             "--transport",
             "http",
             "--host",
-            host,
+            "127.0.0.1",
             "--port",
-            str(port),
+            "0",
             "--parent-watch",
             *(["--cuda-device", str(device)] if device is not None else []),
         ],
@@ -542,18 +533,14 @@ def _spawn_env_server(
         log_path=str(output_dir / "env_server.log"),
     )
     daemon.start()
-    return daemon, HttpRpcClient(f"http://{host}:{port}")
+    return daemon, make_rpc_client
 
 
-def _spawn_sam3_server(
-    args: argparse.Namespace,
-    output_dir: Path,
-) -> tuple[ProcessDaemon | None, RpcClient]:
+def _spawn_sam3_server(args: argparse.Namespace, output_dir: Path):
     if args.sam3_endpoint is not None:
         return None, make_rpc_client(args.sam3_endpoint)
 
-    host, port = "127.0.0.1", pick_free_port()
-    daemon = ProcessDaemon(
+    daemon = RpcDaemon(
         name="sam3_server",
         cmd=[
             sys.executable,
@@ -561,16 +548,16 @@ def _spawn_sam3_server(
             "--transport",
             "http",
             "--host",
-            host,
+            "127.0.0.1",
             "--port",
-            str(port),
+            "0",
             "--parent-watch",
             *_sam3_cuda_args(args),
         ],
         log_path=str(output_dir / "sam3_server.log"),
     )
     daemon.start()
-    return daemon, HttpRpcClient(f"http://{host}:{port}")
+    return daemon, make_rpc_client
 
 
 def _connect_molmo_server(
@@ -649,7 +636,7 @@ def _init_runtime(
     if unknown:
         raise ValueError(f"unknown LIBERO runtime components: {sorted(unknown)}")
 
-    pending: dict[str, tuple[ProcessDaemon | None, RpcClient]] = {}
+    pending: dict[str, tuple[ProcessDaemon | None, Any]] = {}
     owned_daemons: dict[str, ProcessDaemon] = {}
     for component, starter in starters.items():
         if component in selected:
@@ -671,7 +658,7 @@ def _init_runtime(
             rpc,
             daemon,
             300.0,
-            post_fn=partial(connectors[component], rpc),
+            connect_fn=connectors[component],
         )
         runtime_kwargs.update(component_kwargs)
 

@@ -52,7 +52,9 @@ def test_web_confirmation_and_task_completion(
 
     rpc = SimpleNamespace(call=rpc_call)
     monkeypatch.setattr(robot_spec, "try_spawn_server", lambda *a: (None, rpc))
-    monkeypatch.setattr(robot_spec, "try_wait_server", lambda *a, **kw: kw["post_fn"]())
+    monkeypatch.setattr(
+        robot_spec, "try_wait_server", lambda *a, **kw: kw["connect_fn"](a[3])
+    )
     spec = robot_spec.get_robot_spec()
     parser = _build_argparser()
     spec.add_cli_args(parser, use_dashboard=True)

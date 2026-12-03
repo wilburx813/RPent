@@ -107,7 +107,13 @@ def test_xpolicylab_cli_without_rlinf_dependencies(monkeypatch):
     )
     ws.main()
     assert calls == [
-        {"transport": "http", "host": "127.0.0.1", "port": 6000, "parent_watch": False},
+        {
+            "transport": "http",
+            "host": "127.0.0.1",
+            "port": 6000,
+            "parent_watch": False,
+            "endpoint_file": None,
+        },
         "close",
     ]
 
@@ -162,6 +168,7 @@ def test_cli_forwards_configuration_and_restores_sigterm(monkeypatch):
         "host": "localhost",
         "port": 6000,
         "parent_watch": True,
+        "endpoint_file": None,
     }
     assert received["closed"] is True
     assert signal.getsignal(signal.SIGTERM) == previous

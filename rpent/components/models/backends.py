@@ -19,12 +19,14 @@ import importlib
 import os
 import shutil
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 
 from rpent.utils.config import get_repo_root, resolve_cuda_device
-from rpent.utils.daemon import ProcessDaemon, pick_free_port
+from rpent.utils.daemon import RpcDaemon
 from rpent.utils.rpc import RpcClient, make_rpc_client
 
 WAM_BACKENDS = {
@@ -238,7 +240,7 @@ class AMConfig:
         *,
         name: str,
         env_overrides: dict[str, str] | None = None,
-    ) -> ProcessDaemon:
+    ) -> RpcDaemon:
         """Start Python worker arguments with this deployment's cwd and devices."""
         overrides = {
             "PYTHONPATH": os.pathsep.join(
@@ -248,7 +250,7 @@ class AMConfig:
         }
         if self.cuda_device is not None:
             overrides["CUDA_VISIBLE_DEVICES"] = self.cuda_device
-        daemon = ProcessDaemon(
+        daemon = RpcDaemon(
             name=name,
             cmd=[self.python, *command],
             cwd=str(self.root),
@@ -370,14 +372,13 @@ def select_am(args: argparse.Namespace, platform: str) -> AMConfig:
 
 def start_wam_service(
     config: AMConfig, output_dir: Path
-) -> tuple[ProcessDaemon | None, RpcClient]:
+) -> tuple[RpcDaemon | None, RpcClient | Callable[[str], RpcClient]]:
     """Connect a WAM endpoint or launch its model-owned RPC entry point."""
     runtime_config = _runtime_config(config.backend)
     if config.endpoint:
         return None, make_rpc_client(
             config.endpoint, enable_sessions=runtime_config.USES_SESSIONS
         )
-    port = pick_free_port()
     command = [
         "-m",
         f"components.models.{WAM_BACKENDS[config.backend]}.server",
@@ -389,10 +390,10 @@ def start_wam_service(
         "--host",
         "127.0.0.1",
         "--port",
-        str(port),
+        "0",
         "--parent-watch",
     ]
     daemon = config.spawn_worker(command, output_dir, name="wam_server")
-    return daemon, make_rpc_client(
-        f"http://127.0.0.1:{port}", enable_sessions=runtime_config.USES_SESSIONS
+    return daemon, partial(
+        make_rpc_client, enable_sessions=runtime_config.USES_SESSIONS
     )

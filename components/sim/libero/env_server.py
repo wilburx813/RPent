@@ -352,6 +352,7 @@ def main():
         action="store_true",
         help="watch parent process via stdin pipe and exit when it dies",
     )
+    p.add_argument("--endpoint-file", default=None)
     p.add_argument(
         "--cuda-device",
         type=int,
@@ -410,6 +411,7 @@ def main():
             host=args.host,
             port=args.port,
             parent_watch=args.parent_watch,
+            endpoint_file=args.endpoint_file,
         )
     finally:
         facade.close()

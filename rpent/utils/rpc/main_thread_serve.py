@@ -85,6 +85,7 @@ class MainThreadServeMixin:
         port: int,
         parent_watch: bool = False,
         session_sweep_s: float | None = None,
+        endpoint_file: str | None = None,
     ) -> None:
         """Serve RPC, dispatching every call on the calling (main) thread.
 
@@ -103,7 +104,11 @@ class MainThreadServeMixin:
             queue.Queue()
         )
         server = self._bind_and_announce(
-            transport, host, port, self._dispatch_main_thread
+            transport,
+            host,
+            port,
+            self._dispatch_main_thread,
+            endpoint_file=endpoint_file,
         )
         if self._enable_sessions and (session_sweep_s is None or session_sweep_s <= 0):
             raise ValueError(

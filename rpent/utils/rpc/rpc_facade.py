@@ -252,12 +252,15 @@ class RpcFacade:
         host: str,
         port: int,
         dispatch: Callable[..., Any],
+        *,
+        endpoint_file: str | None = None,
     ):
         """Bind the transport server and print its listening URL.
 
         Returns the bound server, whose ``server_address`` reflects the
         actually-bound ``(host, port)`` (useful when ``port == 0``).
         """
+        from rpent.utils.daemon import write_announced_endpoint
         from rpent.utils.rpc.http_rpc import HttpRpcServer
         from rpent.utils.rpc.socket_rpc import SocketRpcServer
 
@@ -266,6 +269,7 @@ class RpcFacade:
         bound_host, bound_port = server.server_address
         client_host = "127.0.0.1" if bound_host == "0.0.0.0" else bound_host
         url = f"{transport}://{client_host}:{bound_port}"
+        write_announced_endpoint(url, endpoint_file)
         print(f"RPC server listening on {url}", flush=True)
         logger.info("RPC server listening on %s", url)
         return server
@@ -278,6 +282,7 @@ class RpcFacade:
         port: int,
         parent_watch: bool = False,
         session_sweep_s: float | None = None,
+        endpoint_file: str | None = None,
     ) -> None:
         """Bind, announce, watch-parent, serve-forever, shut down cleanly.
 
@@ -297,7 +302,9 @@ class RpcFacade:
         """
         from rpent.utils.daemon import watch_parent_death
 
-        server = self._bind_and_announce(transport, host, port, self._dispatch)
+        server = self._bind_and_announce(
+            transport, host, port, self._dispatch, endpoint_file=endpoint_file
+        )
 
         if self._enable_sessions and (session_sweep_s is None or session_sweep_s <= 0):
             raise ValueError(

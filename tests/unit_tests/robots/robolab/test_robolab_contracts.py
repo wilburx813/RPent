@@ -81,8 +81,8 @@ def test_runtime_keeps_virtualenv_python_symlinks(tmp_path, monkeypatch, env_gpu
         def start(self):
             pass
 
-    monkeypatch.setattr(robolab_spec, "ProcessDaemon", _Daemon)
-    monkeypatch.setattr(am_runtime, "ProcessDaemon", _Daemon)
+    monkeypatch.setattr(robolab_spec, "RpcDaemon", _Daemon)
+    monkeypatch.setattr(am_runtime, "RpcDaemon", _Daemon)
     parser = argparse.ArgumentParser()
     robolab_spec.get_robot_spec().add_cli_args(parser, False)
     args = parser.parse_args(
@@ -143,7 +143,7 @@ def test_external_env_connection_ignores_local_gpu(monkeypatch, tmp_path):
     monkeypatch.setattr(
         robolab_spec,
         "try_wait_server",
-        lambda *args, post_fn, **kwargs: post_fn(),
+        lambda *args, connect_fn, **kwargs: connect_fn(args[3]),
     )
     daemons, runtime = robolab_spec._init_runtime(
         args, tmp_path, NullDashboardEventSink(), None

@@ -27,11 +27,13 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from rpent.dashboard.events import DashboardEventSink, RuntimeStatusEvent
-from rpent.utils.daemon import ProcessDaemon
-from rpent.utils.rpc import wait_for_ready
+from rpent.utils.daemon import ProcessDaemon, RpcDaemon
+from rpent.utils.rpc import connect_daemon_rpc, wait_for_ready
 
 if TYPE_CHECKING:
     from rpent.utils.rpc import RpcClient
+
+    RpcTarget = RpcClient | Callable[[str], RpcClient]
 
 
 def stop_owned_daemons(
@@ -54,8 +56,8 @@ def try_spawn_server(
     daemons: dict[str, ProcessDaemon],
     dashboard_events: DashboardEventSink,
     component: str,
-    spawn_fn: Callable[[], tuple[ProcessDaemon | None, RpcClient]],
-) -> tuple[ProcessDaemon | None, RpcClient]:
+    spawn_fn: Callable[[], tuple[ProcessDaemon | None, RpcTarget]],
+) -> tuple[ProcessDaemon | None, RpcTarget]:
     dashboard_events.emit(RuntimeStatusEvent(component, "starting"))
     try:
         daemon, rpc = spawn_fn()
@@ -72,18 +74,27 @@ def try_wait_server(
     daemons: dict[str, ProcessDaemon],
     dashboard_events: DashboardEventSink,
     component: str,
-    rpc: RpcClient,
+    rpc: RpcTarget,
     daemon: ProcessDaemon | None,
     timeout_s: float,
     *,
-    post_fn: Callable[[], Any] | None = None,
+    connect_fn: Callable[[RpcClient], Any] | None = None,
 ):
+    resolved_rpc: RpcClient | None = None
     try:
-        wait_for_ready(rpc, daemon=daemon, timeout_s=timeout_s)
-        result = None
-        if post_fn is not None:
-            result = post_fn()
+        if callable(rpc):
+            if not isinstance(daemon, RpcDaemon):
+                raise RuntimeError("deferred RPC factory requires an owned RpcDaemon")
+            resolved_rpc = connect_daemon_rpc(
+                daemon, client_factory=rpc, timeout_s=timeout_s
+            )
+        else:
+            resolved_rpc = rpc
+            wait_for_ready(resolved_rpc, daemon=daemon, timeout_s=timeout_s)
+        result = connect_fn(resolved_rpc) if connect_fn is not None else None
     except Exception as exc:
+        if resolved_rpc is not None and resolved_rpc is not rpc:
+            resolved_rpc.close()
         stop_owned_daemons(daemons, dashboard_events)
         dashboard_events.emit(RuntimeStatusEvent(component, "failed", error=exc))
         raise RuntimeError(

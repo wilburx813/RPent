@@ -149,8 +149,8 @@ def test_cuda_selection_is_only_overridden_explicitly(
         def start(self):
             pass
 
-    monkeypatch.setattr(robot_spec, "ProcessDaemon", Daemon)
-    monkeypatch.setattr(runtime, "ProcessDaemon", Daemon)
+    monkeypatch.setattr(robot_spec, "RpcDaemon", Daemon)
+    monkeypatch.setattr(runtime, "RpcDaemon", Daemon)
     flags = [] if explicit is None else ["--cuda-device", str(explicit)]
     args = _args("--source-root", str(tmp_path), "--vla-backend", backend, *flags)
     assert args.cuda_device == explicit
@@ -217,8 +217,8 @@ def test_env_spawn_uses_explicit_interpreter_and_child_paths(monkeypatch, tmp_pa
         def start(self):
             recorded["started"] = True
 
-    monkeypatch.setattr(robot_spec, "ProcessDaemon", Daemon)
-    monkeypatch.setattr(runtime, "ProcessDaemon", Daemon)
+    monkeypatch.setattr(robot_spec, "RpcDaemon", Daemon)
+    monkeypatch.setattr(runtime, "RpcDaemon", Daemon)
     args = _args("--source-root", str(tmp_path), "--sim-python", sys.executable)
     robot_spec._spawn_env_server(args, tmp_path)
     assert recorded["cmd"][0] == sys.executable
@@ -298,7 +298,9 @@ def test_runtime_connects_selected_backend(
 
     rpc = object()
     monkeypatch.setattr(robot_spec, "_spawn_model_server", lambda *a, **kw: (None, rpc))
-    monkeypatch.setattr(robot_spec, "try_wait_server", lambda *a, post_fn: post_fn())
+    monkeypatch.setattr(
+        robot_spec, "try_wait_server", lambda *a, connect_fn: connect_fn(a[3])
+    )
     daemons, kwargs = robot_spec._init_runtime(
         _args(backend_flag, backend, "--am-endpoint", "socket://localhost:1234"),
         tmp_path,
@@ -859,7 +861,7 @@ def test_model_startup_failure_stops_owned_process(
 
     events = []
 
-    class Daemon:
+    class Daemon(robot_spec.RpcDaemon):
         def __init__(self, **kwargs):
             pass
 
@@ -868,15 +870,17 @@ def test_model_startup_failure_stops_owned_process(
             if phase == "start":
                 raise RuntimeError("model startup failed")
 
+        def wait_for_endpoint(self, **kwargs):
+            return "socket://127.0.0.1:9205"
+
         def stop(self):
             events.append("stop")
 
     def fail(*args, **kwargs):
         raise RuntimeError("model startup failed")
 
-    monkeypatch.setattr(robot_spec, "ProcessDaemon", Daemon)
-    monkeypatch.setattr(runtime, "ProcessDaemon", Daemon)
-    monkeypatch.setattr(robot_spec, "pick_free_port", lambda: 9205)
+    monkeypatch.setattr(robot_spec, "RpcDaemon", Daemon)
+    monkeypatch.setattr(runtime, "RpcDaemon", Daemon)
     monkeypatch.setattr(robot_spec, "make_rpc_client", fail)
     config = _args(
         "--vla-backend",
@@ -884,12 +888,26 @@ def test_model_startup_failure_stops_owned_process(
         "--vla-model-path",
         str(tmp_path),
     )
-    with pytest.raises(RuntimeError, match="model startup failed"):
-        robot_spec._spawn_model_server(
-            config,
-            tmp_path,
-            rpc_options={"enable_sessions": True} if backend == "awomo05" else {},
+    rpc_options = {"enable_sessions": True} if backend == "awomo05" else {}
+    if phase == "start":
+        with pytest.raises(RuntimeError, match="model startup failed"):
+            robot_spec._spawn_model_server(config, tmp_path, rpc_options=rpc_options)
+    else:
+        from rpent.dashboard.events import NullDashboardEventSink
+        from rpent.robots.runtime import try_wait_server
+
+        daemon, target = robot_spec._spawn_model_server(
+            config, tmp_path, rpc_options=rpc_options
         )
+        with pytest.raises(RuntimeError, match="model startup failed"):
+            try_wait_server(
+                {"vla": daemon},
+                NullDashboardEventSink(),
+                "vla",
+                target,
+                daemon,
+                1.0,
+            )
     assert events == ["start", "stop"]
 
 
@@ -939,9 +957,8 @@ def test_model_spawn_owns_process_and_borrows_endpoint(monkeypatch, tmp_path, ba
         def start(self):
             recorded["started"] = True
 
-    monkeypatch.setattr(robot_spec, "ProcessDaemon", Daemon)
-    monkeypatch.setattr(runtime, "ProcessDaemon", Daemon)
-    monkeypatch.setattr(robot_spec, "pick_free_port", lambda: 9205)
+    monkeypatch.setattr(robot_spec, "RpcDaemon", Daemon)
+    monkeypatch.setattr(runtime, "RpcDaemon", Daemon)
     monkeypatch.setattr(
         robot_spec, "make_rpc_client", lambda endpoint, **kw: (endpoint, kw)
     )
@@ -958,7 +975,9 @@ def test_model_spawn_owns_process_and_borrows_endpoint(monkeypatch, tmp_path, ba
         "3",
     )
     options = {"enable_sessions": True} if backend == "awomo05" else {}
-    daemon, rpc = robot_spec._spawn_model_server(config, tmp_path, rpc_options=options)
+    daemon, rpc_factory = robot_spec._spawn_model_server(
+        config, tmp_path, rpc_options=options
+    )
     assert daemon and recorded["started"]
     assert recorded["cmd"][:4] == [
         sys.executable,
@@ -966,8 +985,12 @@ def test_model_spawn_owns_process_and_borrows_endpoint(monkeypatch, tmp_path, ba
         "-m",
         f"components.models.{backend}.server",
     ]
+    assert recorded["cmd"][recorded["cmd"].index("--port") + 1] == "0"
     assert "--parent-watch" in recorded["cmd"]
-    assert rpc == ("socket://127.0.0.1:9205", options)
+    assert rpc_factory("socket://127.0.0.1:9205") == (
+        "socket://127.0.0.1:9205",
+        options,
+    )
     assert recorded["cwd"] == str(tmp_path)
     assert recorded["env_overrides"]["CUDA_VISIBLE_DEVICES"] == "3"
     assert recorded["cmd"][recorded["cmd"].index("--model-path") + 1] == str(tmp_path)

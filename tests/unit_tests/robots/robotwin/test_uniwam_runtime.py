@@ -48,7 +48,9 @@ def test_uniwam_external_endpoint_needs_no_local_model_paths(monkeypatch, tmp_pa
     meta = ADAPTERS["robotwin"](checkpoint="external")
     rpc = SimpleNamespace(call=lambda *a, **kw: meta, close=lambda: None)
     monkeypatch.setattr(am_runtime, "make_rpc_client", lambda *a, **kw: rpc)
-    monkeypatch.setattr(robot_spec, "try_wait_server", lambda *args, post_fn: post_fn())
+    monkeypatch.setattr(
+        robot_spec, "try_wait_server", lambda *args, connect_fn: connect_fn(args[3])
+    )
     owned, runtime = robot_spec._init_runtime(
         arguments("--vla-backend", "uniwam", "--vla-endpoint", "http://localhost:1234"),
         tmp_path,

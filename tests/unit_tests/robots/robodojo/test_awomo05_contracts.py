@@ -124,7 +124,7 @@ def native_model(resources, monkeypatch):
         sys, "argv", ["server", "--model-path", str(resources), "--port", "9005"]
     )
 
-    def bind(facade, *args):
+    def bind(facade, *args, **kwargs):
         facade._shutdown_event.set()
         return SimpleNamespace(
             serve_forever=lambda: None, shutdown=lambda: None, server_close=lambda: None

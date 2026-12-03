@@ -15,6 +15,7 @@
 """rpc utils and implementations"""
 
 from rpent.utils.rpc.client_utils import (
+    connect_daemon_rpc,
     make_rpc_client,
     parse_endpoint,
     wait_for_ready,
@@ -34,6 +35,7 @@ __all__ = [
     "RpcFacade",
     "SocketRpcClient",
     "SocketRpcServer",
+    "connect_daemon_rpc",
     "make_rpc_client",
     "parse_endpoint",
     "wait_for_ready",
