@@ -97,10 +97,8 @@ include-package-data = true
 "components.sim.robotwin" = ["eval/*.json"]
 "robots.dual_franka" = ["config/*.yaml"]
 "robots.franka" = ["config/*.yaml"]
-"robots.libero" = ["guides/*.md"]
 "robots.robocasa" = ["eval/*.json"]
 "robots.robodojo" = ["guides/*.md"]
-"robots.robotwin" = ["guides/*.md"]
 "rpent.dashboard" = ["*.html", "static/*.css", "static/*.js"]
 "robots.yam" = ["config/*.yaml", "config/*.json", "guides/*.md"]
 
@@ -121,10 +119,6 @@ ignore = [
     "C901", # "complex-structure"
     "E501", # "line-too-long"
     "E741", # "ambiguous-variable-name"
-    "D100", # "Missing docstring in public module"
-    "D104", # "Missing docstring in public package"
-    "D203", # "incorrect-blank-line-before-class", conflict with D211,
-    "D213", # "multi-line-summary-second-line", conflict with D212
 ]
 fixable = ["ALL"]
 unfixable = []
