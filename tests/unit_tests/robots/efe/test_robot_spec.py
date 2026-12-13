@@ -136,6 +136,20 @@ def test_parse_config_uses_the_task_instruction(tmp_path):
     assert config.recipe_tag.startswith("task_")
 
 
+def test_parse_config_isolates_codex_home_before_memory_setup(tmp_path, monkeypatch):
+    args = _args(tmp_path)
+    args.planner = "codex"
+    args.policy_mode = "code"
+    args.memory_dir = tmp_path / "memory"
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "ambient-codex"))
+
+    config = _parse_config(args)
+    codex_home = config.output_dir / "codex-home"
+    assert os.environ["CODEX_HOME"] == str(codex_home)
+    assert codex_home.is_dir()
+    assert not args.memory_dir.exists()
+
+
 def test_parse_config_uses_an_explicit_task_name(tmp_path):
     """An agent harness uploads the instruction away from the task directory."""
     args = _args(tmp_path)
@@ -381,3 +395,11 @@ def test_generic_cli_renders_the_tools_the_session_registers(
     assert ("efe_reset" in prompt) is (client.reset_budget > 0)
     assert ("efe_end_episode" in prompt) is client.success_hidden
     assert ("Shell commands have no network access" in prompt) is shell_restricted
+
+
+def test_efe_sandbox_choices_match_the_codex_sdk() -> None:
+    import openai_codex
+
+    from robots.efe.constants import SANDBOX_CHOICES
+
+    assert set(SANDBOX_CHOICES) == {sandbox.value for sandbox in openai_codex.Sandbox}
